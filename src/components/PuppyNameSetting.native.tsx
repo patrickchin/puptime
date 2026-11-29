@@ -7,7 +7,7 @@ import { getLocalRuntime, subscribeLocalWrites } from '../local/runtime.native';
 import { useLocalization } from '../localization-context';
 import { spacing, surfaceTreatment } from '../theme';
 import type { PuppyNameSettingProps } from './puppy-name-setting-props';
-import { MaterialCommunityIcons } from '@expo/vector-icons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { SettingsRow } from './SettingsRow';
 import { PuppyPhotoSetting } from './PuppyPhotoSetting.native';
 

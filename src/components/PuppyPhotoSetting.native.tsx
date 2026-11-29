@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { ActionSheetIOS, ActivityIndicator, Alert, Platform, StyleSheet, Text, View } from 'react-native';
-import { MaterialCommunityIcons } from '@expo/vector-icons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { Pressable } from './TelemetryPressable';
 import { removePuppyPhotoFile } from '../photo-files.native';
 import { choosePuppyPhoto } from '../choose-puppy-photo.native';

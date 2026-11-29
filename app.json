@@ -47,6 +47,7 @@
     },
     "plugins": [
       "./plugins/withIosAppGroupPrivacy",
+      "./plugins/withIosFontLicenses",
       "./plugins/withAndroidQuickLogNotification",
       "./plugins/withQuickLogNotification",
       "./plugins/withAndroidExactReminders",
