@@ -67,7 +67,7 @@ npm ci --no-audit --no-fund >"$scratch/npm.log" 2>&1
 
 product="$scratch/derived/Build/Products/Release-iphonesimulator/Puptime.app"
 compile() {
-  local build=$1 plist
+  local build=$1 plist status category log
   stage="native-config-$build"
   npx expo prebuild --platform ios --no-install >"$scratch/prebuild-$build.log" 2>&1
   for plist in ios/Puptime/Info.plist ios/ExpoWidgetsTarget/Info.plist ios/PuptimeQuickLogNotification/Info.plist; do
@@ -78,10 +78,27 @@ compile() {
     pod install --project-directory=ios >"$scratch/pods.log" 2>&1
   fi
   stage="compile-$build"
-  xcodebuild -workspace ios/Puptime.xcworkspace -scheme Puptime \
+  log="$scratch/xcode-$build.log"
+  if xcodebuild -workspace ios/Puptime.xcworkspace -scheme Puptime \
     -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
-    -derivedDataPath "$scratch/derived" -jobs 2 -arch arm64 \
-    CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- build >"$scratch/xcode-$build.log" 2>&1
+    -derivedDataPath "$scratch/derived" -jobs 2 \
+    CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- build >"$log" 2>&1; then
+    printf 'Xcode finished compiling Simulator %s.\n' "$build"
+  else
+    status=$?
+    category=unclassified
+    if grep -qi 'unable to find a destination' "$log"; then
+      category=destination-unavailable
+    elif grep -Eqi 'does not exist|does not contain a scheme' "$log"; then
+      category=project-input-unavailable
+    elif grep -Eqi 'signing requires|provisioning profile' "$log"; then
+      category=signing
+    elif grep -Eqi '(^error:|fatal error:)' "$log"; then
+      category=compiler-error
+    fi
+    printf 'Xcode failure category %s.\n' "$category"
+    return "$status"
+  fi
   test "$(plutil -extract CFBundleVersion raw -o - "$product/Info.plist")" = "$build"
   ditto "$product" "$storeDir/$build/Puptime.app"
   codesign --verify --deep --strict "$storeDir/$build/Puptime.app" >>"$scratch/xcode-$build.log" 2>&1
