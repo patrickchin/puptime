@@ -1,4 +1,4 @@
-import { MaterialCommunityIcons } from '@expo/vector-icons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import {SheetModal} from './Motion';
 import { Pressable } from './TelemetryPressable';

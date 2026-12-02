@@ -1,4 +1,4 @@
-import {MaterialCommunityIcons} from '@expo/vector-icons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import {type ReactNode} from 'react';
 import {Modal,Platform,ScrollView,StyleSheet,Text,View,useWindowDimensions} from 'react-native';
 import {useReducedMotion} from './Motion';
