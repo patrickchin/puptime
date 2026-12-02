@@ -3,24 +3,25 @@ import { LearnScreen } from './src/screens/LearnScreen';
 import { careArticles } from './src/puppy-care';
 import { websiteTheme } from './src/web/brand';
 import { WebsiteMetadata } from './src/web/WebsiteMetadata';
-import { openAnalyticsSettings, WebsiteAnalytics } from './src/web/WebsiteAnalytics';
+import { WebsiteAnalytics } from './src/web/WebsiteAnalytics';
 import { captureWebsiteEvent } from './src/web/telemetry';
-import { marketingStyles } from './src/web/marketing-styles';
+import { SiteFooter, SiteHeader } from './src/web/SiteChrome';
+import { downloadPath, sourceUrl } from './src/web/site-chrome';
 
-const sourceUrl = 'https://github.com/patrickchin/puptime';
-const privacyUrl = `${sourceUrl}/blob/main/PRIVACY.md`;
 // Metro supplies web images as URI objects; keep them in the asset pipeline.
 const assetUrl = (asset: string | { uri: string }): string => typeof asset === 'string' ? asset : asset.uri;
-const icon = '/brand-icon.png';
-const puppy = assetUrl(require('./assets/mascots/scruffy-terrier.png'));
-const careImage = assetUrl(require('./assets/puppy-care/potty.jpg'));
-const timingImage = assetUrl(require('./assets/screenshots/timeline-routine-concept.png'));
-const routineImage = assetUrl(require('./assets/screenshots/schedule.png'));
+// Serve resized WebP derivatives from scripts/build-web-images.mjs; the widest file is the fallback.
+type Asset = string | { uri: string };
+const webImage = (...sources: [number, Asset][]) => ({ src: assetUrl(sources[sources.length - 1][1]), srcSet: sources.map(([width, asset]) => `${assetUrl(asset)} ${width}w`).join(', ') });
+const screenSizes = '360px';
+const puppy = webImage([520, require('./assets/web/scruffy-terrier-520.webp')], [760, require('./assets/web/scruffy-terrier-760.webp')], [1040, require('./assets/web/scruffy-terrier-1040.webp')]);
+const careImage = assetUrl(require('./assets/web/potty-512.webp'));
+const timingImage = webImage([360, require('./assets/web/timeline-poop-eat-360.webp')], [720, require('./assets/web/timeline-poop-eat-720.webp')]);
+const routineImage = webImage([360, require('./assets/web/schedule-poop-eat-360.webp')], [720, require('./assets/web/schedule-poop-eat-720.webp')]);
 const previews = [
-  { name: 'Today', image: assetUrl(require('./assets/screenshots/today.png')), description: 'Keep potty breaks, meals, and notes together. Look back when you need to know what happened and when.' },
-  { name: 'History', image: assetUrl(require('./assets/screenshots/activity.png')), description: 'Look back through recorded days. Change a time, add a note, or export your activity as CSV.' },
-  { name: 'Insights', image: assetUrl(require('./assets/screenshots/insights-summary.png')), description: 'See recorded activity counts and timing patterns across days, with possible missing logs clearly marked.' },
-  { name: 'Routine', image: routineImage, description: 'Build a routine around your puppy. Review suggested times, make them your own, and choose optional reminders.' },
+  { name: 'Today', image: webImage([360, require('./assets/web/today-360.webp')], [720, require('./assets/web/today-720.webp')]), description: 'Log a pee, poop or meal in one tap.' },
+  { name: 'History', image: webImage([360, require('./assets/web/activity-360.webp')], [720, require('./assets/web/activity-720.webp')]), description: 'Edit times, add notes, export CSV.' },
+  { name: 'Insights', image: webImage([360, require('./assets/web/insights-summary-360.webp')], [720, require('./assets/web/insights-summary-720.webp')]), description: 'See counts and timing across days.' },
 ];
 
 function PhoneFrame({ children, reveal = false }: { children: ReactNode; reveal?: boolean }) {
@@ -33,18 +34,8 @@ function PhoneFrame({ children, reveal = false }: { children: ReactNode; reveal?
   </div>;
 }
 
-function SourceLink({ className = '', children = 'View the source' }: { className?: string; children?: string }) {
-  return <a className={className} href={sourceUrl} onClick={() => captureWebsiteEvent('website_cta', { destination: 'source' })}>{children}</a>;
-}
-
-function Header({ learning = false }: { learning?: boolean }) {
-  return <header className="site-header">
-    <a className="site-brand" href="/" aria-label="Puptime home"><img src={icon} width="38" height="38" alt="" />Puptime</a>
-    <nav aria-label="Website">
-      <a className="product-nav" href={learning ? '/#app' : '#app'}>The app</a>
-      <a href="/puppy-care/">Puppy care</a>
-    </nav>
-  </header>;
+function SourceLink({ className = '' }: { className?: string }) {
+  return <a className={className} href={sourceUrl} onClick={() => captureWebsiteEvent('website_cta', { destination: 'source' })}>View the source&nbsp;<span aria-hidden="true">↗</span></a>;
 }
 
 export default function MarketingSite({ path = '/' }: { path?: string }) {
@@ -77,55 +68,51 @@ export default function MarketingSite({ path = '/' }: { path?: string }) {
   }, [learning]);
 
   return <div className={`marketing-site${learning ? ' care-page' : ''}`} id="top">
-    <style>{marketingStyles}</style>
     <WebsiteMetadata path={path} />
     <WebsiteAnalytics path={path} />
     <a className="skip-link" href="#main">Skip to content</a>
-    <Header learning={learning} />
+    <SiteHeader path={path} dark={!learning} />
     {learning ? <main id="main" className="learning-content"><LearnScreen theme={websiteTheme} articleId={articleId} onArticleChange={(id) => { window.location.assign(id ? `/puppy-care/${id}` : '/puppy-care/'); }} /></main> : <main id="main">
       <section className="hero" aria-labelledby="hero-title">
         <div className="hero-copy">
           <h1 id="hero-title">A little help with<br />potty training.</h1>
-          <p>Log potty breaks, spot your puppy’s patterns, and build a daily routine with Puptime.</p>
-          <a className="primary-action" href="#app">See the app <span aria-hidden="true">↘</span></a>
-          <p className="hero-note">Free local logging. No account needed.</p>
+          <p>Log potty breaks, spot patterns, build a routine.</p>
+          <div className="hero-actions">
+            <a className="primary-action" href={downloadPath} onClick={() => captureWebsiteEvent('website_cta', { destination: 'get_puptime' })}>Get Puptime <span aria-hidden="true">→</span></a>
+            <p className="hero-note">Free · No account needed</p>
+          </div>
         </div>
-        <div className="hero-art"><img className="hero-puppy" src={puppy} alt="Puptime’s scruffy terrier, ready for the day" width="1024" height="1024" fetchPriority="high" /></div>
+        <div className="hero-art"><img className="hero-puppy" {...puppy} sizes="(max-width: 600px) 370px, (max-width: 700px) 340px, 520px" alt="Puptime’s scruffy terrier, ready for the day" width="1024" height="1024" fetchPriority="high" /></div>
       </section>
 
       <section className="app-chapter chapter" id="app" aria-labelledby="app-title">
         <div className="preview-copy">
-          <h2 id="app-title" data-reveal>Log a break</h2>
+          <h2 id="app-title" data-reveal>Take a look inside</h2>
           <div className="preview-choices" role="group" aria-label="App screens" data-reveal>
-            {previews.map((preview, index) => <button type="button" key={preview.name} aria-pressed={selected === index} aria-controls="app-preview" onClick={() => setSelected(index)}>{preview.name}<span aria-hidden="true">↗</span></button>)}
+            {previews.map((preview, index) => <button type="button" key={preview.name} aria-pressed={selected === index} aria-controls="app-preview" onClick={() => setSelected(index)}>{preview.name}</button>)}
           </div>
           <p className="preview-description" aria-live="polite" aria-atomic="true">{previews[selected].description}</p>
-          <p className="small-copy">From the app, with example puppy logs.</p>
         </div>
         <figure className="app-preview" id="app-preview" data-reveal>
-          <PhoneFrame><img key={selected} src={previews[selected].image} alt={`Puptime ${previews[selected].name} screen`} width="1206" height="2622" /></PhoneFrame>
-          <figcaption>{previews[selected].name} on Puptime</figcaption>
+          <PhoneFrame>{previews.map((preview, index) => <img key={preview.name} className="preview-shot" data-active={selected === index} aria-hidden={selected !== index || undefined} {...preview.image} sizes={screenSizes} alt={selected === index ? `Puptime ${preview.name} screen with example logs` : ''} width="1206" height="2622" />)}</PhoneFrame>
         </figure>
       </section>
 
       <section className="rhythm-chapter chapter" aria-labelledby="rhythm-title">
-        <div className="rhythm-intro">
-          <h2 id="rhythm-title" data-reveal>Find your<br />rhythm</h2>
-          <p data-reveal>See when your puppy usually needs to go, then make a routine you can adjust.</p>
-        </div>
+        <h2 id="rhythm-title" data-reveal>Find your rhythm</h2>
         <div className="rhythm-stories">
           <article className="rhythm-story">
             <h3 data-reveal>Spot the potty patterns</h3>
             <div className="story-content">
-              <PhoneFrame reveal><img src={timingImage} alt="Illustrative Poop & Eat timeline concept with routine windows" width="851" height="1848" loading="lazy" /></PhoneFrame>
-              <p data-reveal>Compare activity across recorded days. Look for recurring potty times.<small className="story-caption">Illustrative timeline concept with routine windows.</small></p>
+              <PhoneFrame reveal><img {...timingImage} sizes={screenSizes} alt="Puptime Poop & Eat timeline of recorded days where poops often follow breakfast and dinner" width="1206" height="2622" loading="lazy" /></PhoneFrame>
+              <p data-reveal>Meals and poops, day by day.</p>
             </div>
           </article>
           <article className="rhythm-story">
             <h3 data-reveal>A routine that fits</h3>
-            <div className="story-content reverse">
-              <PhoneFrame reveal><img src={routineImage} alt="Editable daily routine with activity times and optional reminders" width="1206" height="2622" loading="lazy" /></PhoneFrame>
-              <p data-reveal>Review suggested times from your puppy’s history, then adjust each activity. Choose reminders for the routine you want to follow.</p>
+            <div className="story-content">
+              <PhoneFrame reveal><img {...routineImage} sizes={screenSizes} alt="Editable daily routine with meal and poop times and optional reminders" width="1206" height="2622" loading="lazy" /></PhoneFrame>
+              <p data-reveal>Suggested from your logs. Adjust any time.</p>
             </div>
           </article>
         </div>
@@ -135,7 +122,7 @@ export default function MarketingSite({ path = '/' }: { path?: string }) {
         <div className="care-art" data-reveal><img src={careImage} alt="A golden puppy outside an open garden door, ready for a potty break" width="1024" height="1024" loading="lazy" /></div>
         <div className="care-copy">
           <h2 id="care-title" data-reveal>Growing up<br />together</h2>
-          <p data-reveal>Toilet training is part of puppy life. Find practical guides on trips outside, meals, sleep, and settling in, with sources you can follow.</p>
+          <p data-reveal>Short, sourced guides for the first months.</p>
           <div className="guide-links" data-reveal>
             <a href="/puppy-care/toilet-training">Toilet training</a>
             <a href="/puppy-care/getting-started">Getting started</a>
@@ -146,21 +133,16 @@ export default function MarketingSite({ path = '/' }: { path?: string }) {
         </div>
       </section>
 
-      <section className="local-chapter chapter" aria-labelledby="local-title">
-        <h2 id="local-title" data-reveal>Local first.<br />Yours always.</h2>
-        <div className="local-columns">
-          <p data-reveal>Log for free, without an account. Keep notes, edit your history, and export your activity as CSV. The everyday record belongs to you.</p>
-          <div data-reveal><p>Cloud backup and device sync are optional and managed in the Puptime app. Your saved cloud data stays yours when sync is paused.</p><SourceLink className="text-action" /></div>
-        </div>
+      <section className="local-chapter chapter" aria-labelledby="price-title">
+        <h2 id="price-title" data-reveal>Free to use.</h2>
+        <p className="price-line" data-reveal>Logging, history, insights and routines are free. Cloud backup is free during the beta.</p>
+        <ul className="trust-list" data-reveal>
+          <li>No ads</li><li>Export as CSV</li>
+        </ul>
+        <p className="maker-line" data-reveal>Made by Patrick Chin · <SourceLink /></p>
       </section>
 
     </main>}
-    <footer className="site-footer">
-      <p className="footer-wordmark" aria-hidden="true">Puptime</p>
-      <div className="footer-bottom">
-        <p>A little record of growing up.</p>
-        <nav aria-label="Footer"><SourceLink>GitHub</SourceLink><a href="/puppy-care/">Puppy care</a><a href={privacyUrl}>Privacy</a><a href="/delete-account">Delete cloud account</a><button type="button" onClick={openAnalyticsSettings}>Analytics settings</button><a href="#top">Back to top</a></nav>
-      </div>
-    </footer>
+    <SiteFooter path={path} analytics backToTop />
   </div>;
 }

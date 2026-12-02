@@ -3,7 +3,6 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, useTransition 
 import {
   ActivityIndicator,
   FlatList,
-  Modal,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
   ScrollView,
@@ -13,6 +12,7 @@ import {
   View,
 } from 'react-native';
 import { Pressable } from '../components/TelemetryPressable';
+import {SheetModal} from '../components/Motion';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
@@ -42,11 +42,14 @@ const LOAD_DAYS = 14;
 const DATE_COLUMN_WIDTH = 56;
 const LOAD_ROW_HEIGHT = 48;
 const ESTIMATE_OPACITY = 0.35;
+const POINT_MARK_INSET = 3;
+const POINT_MARK_WIDTH = 6;
 const AXIS_HOURS = Array.from({ length: 25 }, (_, index) => index);
 const GRID_HOURS = Array.from({ length: 23 }, (_, index) => index + 1);
+const POOP_MEAL_VIEW = { id: 'poop-meal', types: ['poop', 'meal'] } as const;
 const TIMELINE_VIEWS = [
   { id: 'pee', types: ['pee'] },
-  { id: 'poop-meal', types: ['poop', 'meal'] },
+  POOP_MEAL_VIEW,
 ] as const;
 const TIMELINE_TYPES: readonly ActivityKey[] = TIMELINE_VIEWS.flatMap((view) => [...view.types]);
 
@@ -185,6 +188,7 @@ function TimelineTrack({
   const recordedMarks = marks.filter((mark) => !mark.estimated);
   const interactiveMarks = marks.filter((mark) => !mark.estimated || savedEstimateIds.has(mark.id));
   const clusters = timelinePointClusters(interactiveMarks);
+  const pointMarkHeight = rowHeight - POINT_MARK_INSET * 2;
   const currentTimePosition = currentTime
     ? ((currentTime.getHours() * 60 + currentTime.getMinutes()) / (24 * 60)) * 100
     : undefined;
@@ -265,7 +269,7 @@ function TimelineTrack({
         const selectedMarks = timelineMarksForPointHit(interactiveMarks, cluster.startBucket, savedEstimateIds);
         const colors = [...new Set([...durationMarks, ...pointMarks].map((mark) => activityColors(theme, { type: mark.type, customLabel: mark.label }).color))];
         const durationCount = new Set(durationMarks.map((mark) => activityColors(theme, { type: mark.type, customLabel: mark.label }).color)).size;
-        const markWidth = colors.length > 1 ? Math.min(14, 6 + colors.length * 2) : 6;
+        const overlapsDuration = colors.length > 1 && durationCount > 0;
         const center = (cluster.startBucket + 0.5) * trackWidth / TIMELINE_BUCKETS;
         const previous = clusters[index - 1];
         const next = clusters[index + 1];
@@ -288,26 +292,28 @@ function TimelineTrack({
               },
             ]}
           >
-            {colors.length ? <View pointerEvents="none" style={[styles.pointMark, { left: center - left - markWidth / 2, backgroundColor: colors[0], top: 3, height: rowHeight - 6, width: markWidth }]}>
-              {colors.length > 1 ? colors.map((color, index) => {
-                const continuesHorizontally = index < durationCount;
+            {colors.length ? <View pointerEvents="none" style={[styles.pointStack, {
+              left: center - left - POINT_MARK_WIDTH / 2,
+              height: pointMarkHeight,
+              gap: Math.min(1.5, pointMarkHeight / (2 * colors.length)),
+            }]}>
+              {colors.map((color, index) => {
+                const isDuration = overlapsDuration && index < durationCount;
                 return (
                   <View
-                    key={`${color}-${index}`}
+                    key={color}
                     style={[
-                      styles.markStripe,
+                      styles.markSegment,
+                      !isDuration && styles.pointMark,
                       {
                         backgroundColor: color,
                         borderColor: theme.surfaceRaised,
-                        borderBottomWidth: index === colors.length - 1 && !continuesHorizontally ? 1 : 0,
-                        borderLeftWidth: continuesHorizontally ? 0 : 1,
-                        borderRightWidth: continuesHorizontally ? 0 : 1,
-                        borderTopWidth: index > 0 || !continuesHorizontally ? 1 : 0,
+                        borderWidth: overlapsDuration && !isDuration ? StyleSheet.hairlineWidth : 0,
                       },
                     ]}
                   />
                 );
-              }) : null}
+              })}
             </View> : null}
           </Pressable>
         );
@@ -428,7 +434,7 @@ export function TimelineScreen({ events:projectedEvents,activity,refreshToken,sc
   const rowHeight = Math.round(52 * Math.min(fontScale, 1.5));
   const minimumHistoryDays = Math.max(INITIAL_DAYS + BEFORE_FIRST_LOG_DAYS, Math.ceil(height / rowHeight));
   const insets = useSafeAreaInsets();
-  const [selectedView, setSelectedView] = useState<(typeof TIMELINE_VIEWS)[number]>(TIMELINE_VIEWS[0]);
+  const [selectedView, setSelectedView] = useState<(typeof TIMELINE_VIEWS)[number]>(POOP_MEAL_VIEW);
   const selectedTypes: readonly ActivityKey[] = selectedView.types;
   const allExpectedWindows = useMemo(() => timelineExpectedWindows(schedule, TIMELINE_TYPES), [schedule]);
   const expectedWindows = useMemo(() => allExpectedWindows.filter(window => selectedTypes.includes(window.type)), [allExpectedWindows, selectedTypes]);
@@ -736,10 +742,10 @@ export function TimelineScreen({ events:projectedEvents,activity,refreshToken,sc
           </View>
         ) : null}
       </View>
-      <Modal
+      <SheetModal
         visible={selectedEvents.length > 0}
+        backdropOpacity={.42}
         transparent
-        animationType="none"
         presentationStyle="overFullScreen"
         statusBarTranslucent
         navigationBarTranslucent
@@ -808,7 +814,7 @@ export function TimelineScreen({ events:projectedEvents,activity,refreshToken,sc
             </ScrollView>
           </View>
         </View>
-      </Modal>
+      </SheetModal>
     </View>
   );
 }
@@ -878,7 +884,8 @@ const styles = StyleSheet.create({
   timelineTrack: { width: '100%', borderBottomWidth: StyleSheet.hairlineWidth, position: 'relative', overflow: 'hidden' },
   gridLine: { position: 'absolute', top: 0, bottom: 0, width: 1 },
   pointHitTarget: { position: 'absolute', top: 0, bottom: 0, justifyContent: 'center', zIndex: 2 },
-  pointMark: { position: 'absolute', top: 3, borderRadius: 999, overflow: 'hidden' },
+  pointStack: { position: 'absolute', top: POINT_MARK_INSET, width: POINT_MARK_WIDTH },
+  pointMark: { borderRadius: POINT_MARK_WIDTH / 2 },
   estimatedPointMark: { position: 'absolute', top: 3, bottom: 3, width: 6, marginLeft: -3, borderRadius: 999, zIndex: 2 },
   savedEstimateMark: { minWidth: 14, borderWidth: 1, borderStyle: 'dashed', borderRadius: 3, justifyContent: 'center' },
   savedEstimatePoint: { width: 14, marginLeft: -7 },
@@ -886,7 +893,7 @@ const styles = StyleSheet.create({
   estimateLegend: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   estimateLegendMark: { width: 6, height: 16, borderRadius: 3 },
   estimateLegendText: { fontSize: 11, lineHeight: 16, fontWeight: '600' },
-  markStripe: { flex: 1, width: '100%' },
+  markSegment: { flex: 1 },
   durationMark: { position: 'absolute', top: 3, bottom: 3, minWidth: 3, borderRadius: 999, zIndex: 1 },
   currentTimeMarker: {
     position: 'absolute',
@@ -910,7 +917,7 @@ const styles = StyleSheet.create({
   },
   loadEarlierText: { fontSize: 11, lineHeight: 16, fontWeight: '700' },
   detailsModal: { flex: 1, justifyContent: 'flex-end' },
-  detailsBackdrop: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(0, 0, 0, 0.42)' },
+  detailsBackdrop: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
   detailsSheet: { borderTopLeftRadius: 28, borderTopRightRadius: 28, overflow: 'hidden' },
   detailsHeading: { minHeight: 64, paddingVertical: spacing.sm, marginHorizontal: spacing.md, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderBottomWidth: StyleSheet.hairlineWidth },
   detailsHeadingCopy: { flex: 1, gap: spacing.xs },

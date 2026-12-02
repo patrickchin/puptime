@@ -17,25 +17,25 @@ const server = createServer((request, response) => {
   if (pathname.endsWith('/')) file += '/index.html';
   else if (!extname(file)) file += '.html';
   if (!existsSync(file)) { response.writeHead(404).end(); return; }
-  const type = { '.html': 'text/html', '.js': 'text/javascript', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.mp3': 'audio/mpeg', '.woff2': 'font/woff2' }[extname(file)];
+  const type = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.mp3': 'audio/mpeg', '.woff2': 'font/woff2' }[extname(file)];
   response.writeHead(200, { 'Content-Type': type ?? 'application/octet-stream' }).end(readFileSync(file));
 });
 await new Promise(done => server.listen(0, '127.0.0.1', done));
 const origin = `http://127.0.0.1:${server.address().port}`;
+// Resized web copies keep the source proportions and cover the rendered size at up to 2x.
+const sharpCapture = async (image, ratio) => {
+  // srcset reports naturalWidth in CSS pixels, so measure the chosen file itself.
+  const file = new Image();
+  file.src = image.currentSrc;
+  await file.decode();
+  return Math.abs(file.naturalWidth / file.naturalHeight - ratio) < 0.005 && file.naturalWidth >= image.clientWidth * Math.min(devicePixelRatio, 2);
+};
 let browser, page;
 const passed = [];
 writeFileSync(`${output}/verification.json`, JSON.stringify({ status: 'running' }));
 try {
   browser = await chromium.launch({ headless: true, ...(process.env.PUPTIME_CHROMIUM_EXECUTABLE ? { executablePath: process.env.PUPTIME_CHROMIUM_EXECUTABLE } : {}) });
   const context = await browser.newContext({ deviceScaleFactor: 2 });
-  // Observe the real audio instance, including playback rate and seeking.
-  await context.addInitScript(() => {
-    window.Audio = new Proxy(window.Audio, { construct(Target, args) {
-      const audio = Reflect.construct(Target, args);
-      window.guideAudio = audio;
-      return audio;
-    } });
-  });
   await context.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
   page = await context.newPage();
   const errors = [];
@@ -72,15 +72,20 @@ try {
 
     await page.keyboard.press('Home');
     await page.waitForFunction(() => scrollY < 2, null, { timeout: 5000 });
-    await page.getByRole('link', { name: 'See the app', exact: true }).click();
-    assert.ok(await page.locator('#app').evaluate(element => Math.abs(element.getBoundingClientRect().top) < 60), 'The hero action should reach the product section.');
-    for (const name of ['Today', 'History', 'Insights', 'Routine']) {
+    await page.locator('.site-header').getByRole('link', { name: 'The app', exact: true }).click();
+    await page.waitForFunction(() => Math.abs(document.querySelector('#app').getBoundingClientRect().top) < 60, null, { timeout: 5000 });
+    assert.equal(await page.locator('#app-title').innerText(), 'Take a look inside');
+    for (const name of ['Today', 'History', 'Insights']) {
       const button = page.getByRole('button', { name, exact: true });
       await button.click();
       assert.equal(await button.getAttribute('aria-pressed'), 'true');
-      await page.getByRole('img', { name: `Puptime ${name} screen`, exact: true }).evaluate(image => image.decode());
-      const size = await page.getByRole('img', { name: `Puptime ${name} screen`, exact: true }).evaluate(image => ({ width: image.naturalWidth, height: image.naturalHeight }));
-      assert.deepEqual(size, { width: 1206, height: 2622 }, 'Use full-resolution native iPhone captures.');
+      assert.equal(await page.locator('.app-preview img[data-active=true]').count(), 1, 'Show exactly one preview screen at a time.');
+      // Switching must visibly change the phone: beside the choices on wide screens, directly below them on phones.
+      const [choices, phone] = await Promise.all([page.locator('.preview-choices').boundingBox(), page.locator('.app-preview .phone-frame').boundingBox()]);
+      if (width <= 600) assert.ok(phone.y > choices.y + choices.height && phone.y + phone.height - choices.y <= height, `Keep the preview phone directly below its choices at ${width}px.`);
+      else assert.ok(phone.x > choices.x + choices.width, `Keep the preview phone beside its choices at ${width}px.`);
+      await page.getByRole('img', { name: `Puptime ${name} screen with example logs`, exact: true }).evaluate(image => image.decode());
+      assert.ok(await page.getByRole('img', { name: `Puptime ${name} screen with example logs`, exact: true }).evaluate(sharpCapture, 1206 / 2622), 'Use sharp, uncropped native iPhone captures.');
       assert.ok(await page.locator('.app-preview .phone-frame').evaluate(element => {
         const radius = getComputedStyle(element).borderTopLeftRadius;
         return (radius.endsWith('%') ? parseFloat(radius) * element.clientWidth / 100 : parseFloat(radius)) >= 28;
@@ -88,14 +93,22 @@ try {
     }
     await page.evaluate(() => Promise.all(document.getAnimations().map(animation => animation.finished)));
     await page.screenshot({ path: `${output}/${width}-app-preview.png` });
-    const concept = page.getByRole('img', { name: 'Illustrative Poop & Eat timeline concept with routine windows', exact: true });
-    await concept.scrollIntoViewIfNeeded();
-    await concept.evaluate(image => image.decode());
-    assert.deepEqual(await concept.evaluate(image => ({ width: image.naturalWidth, height: image.naturalHeight })), { width: 851, height: 1848 }, 'Keep the illustrative story image at its approved dimensions.');
-    assert.ok(await concept.evaluate(image => Math.abs(image.clientWidth / image.clientHeight - 851 / 1848) < 0.01), 'Preserve the concept image proportions.');
-    await page.getByText('Illustrative timeline concept with routine windows.', { exact: true }).waitFor();
-    await page.locator('.rhythm-story').first().screenshot({ path: `${output}/${width}-timeline-concept.png` });
-    passed.push(`${width}px: wheel, PageDown, footer, back to top, app anchor, all four native previews, and illustrative timeline story.`);
+    const timeline = page.getByRole('img', { name: 'Puptime Poop & Eat timeline of recorded days where poops often follow breakfast and dinner', exact: true });
+    await timeline.scrollIntoViewIfNeeded();
+    await timeline.evaluate(image => image.decode());
+    assert.ok(await timeline.evaluate(sharpCapture, 1206 / 2622), 'Keep the Timeline story capture sharp and uncropped.');
+    const routine = page.getByRole('img', { name: 'Editable daily routine with meal and poop times and optional reminders', exact: true });
+    await routine.scrollIntoViewIfNeeded();
+    await routine.evaluate(image => image.decode());
+    await page.evaluate(() => Promise.all(document.getAnimations().map(animation => animation.finished)));
+    assert.ok(await routine.evaluate(sharpCapture, 1206 / 2622), 'Keep the routine story capture sharp and uncropped.');
+    const storyPhones = await page.locator('.rhythm-story .phone-frame').evaluateAll(frames => frames.map(frame => frame.getBoundingClientRect().width));
+    assert.equal(storyPhones.length, 2);
+    assert.ok(Math.abs(storyPhones[0] - storyPhones[1]) < 1, 'Show both rhythm stories at the same size.');
+    const shown = await page.locator('.app-preview img, .rhythm-story img').evaluateAll(images => images.map(image => image.currentSrc));
+    assert.equal(new Set(shown).size, shown.length, 'Do not repeat a capture between the preview and the stories.');
+    await page.locator('.rhythm-chapter').screenshot({ path: `${output}/${width}-rhythm.png` });
+    passed.push(`${width}px: wheel, PageDown, footer, back to top, app anchor, three native previews beside their choices, and native Poop & Eat timeline and routine stories.`);
     console.log('PASS', passed.at(-1));
   }
   await page.setViewportSize({ width: 390, height: 844 });
@@ -112,42 +125,31 @@ try {
     const background = await page.locator('[data-testid="screen.learn"]').evaluate(element => getComputedStyle(element).backgroundColor);
     assert.equal(await page.locator('.site-header').evaluate(element => getComputedStyle(element).backgroundColor), background, 'Header and guide background should match.');
     await page.screenshot({ path: `${output}/${width}-care-library.png` });
+    assert.deepEqual(await page.getByTestId('learn.startHere').locator('a').evaluateAll(links => links.map(link => link.getAttribute('href'))), ['/puppy-care/bringing-puppy-home', '/puppy-care/getting-started'], 'The library should open with both first-read guides in order.');
+    assert.equal(await page.getByRole('heading', { level: 2 }).first().innerText(), 'Start here', 'Start here should be the first library group.');
     await page.getByTestId('learn.search').fill('zzzz-no-matching-guide');
-    await page.getByText('No matching guides', { exact: true }).waitFor();
+    await page.getByRole('heading', { name: 'No matching guides', exact: true }).waitFor();
+    assert.equal(await page.locator('[aria-live="polite"]').innerText(), 'No matching guides', 'Search should announce when nothing matches.');
     await page.getByTestId('learn.search').fill('toilet');
+    assert.match(await page.locator('[aria-live="polite"]').innerText(), /^\d+ guides? match/, 'Search should announce the result count.');
+    if (width < 700) assert.ok((await page.getByTestId('learn.article.toilet-training').boundingBox()).height < 160, 'Narrow guide cards should be compact rows.');
     await page.getByTestId('learn.article.toilet-training').click();
-    await page.getByTestId('learn.audio.play').waitFor();
-    await page.waitForFunction(() => !document.querySelector('[data-testid="learn.audio.play"]').disabled);
+    await page.waitForURL('**/puppy-care/toilet-training');
+    await page.getByTestId('learn.image.toilet-training').waitFor();
     await page.evaluate(() => document.fonts.ready);
     const illustration = await page.getByTestId('learn.image.toilet-training').boundingBox();
-    assert.ok(illustration.width >= Math.min(width - 48, 600) && illustration.height >= 160, 'Article illustrations should have a prominent reading-width frame.');
+    assert.ok(illustration.height >= 100 && illustration.height <= 240, 'Article illustrations should stay visible without filling the first screen.');
+    assert.equal(await page.locator('h1').count(), 1, 'Guides should have one page heading.');
+    assert.equal(await page.locator('h1').innerText(), 'How often does a puppy need to go out?', 'Guide heading should answer the page title.');
+    assert.equal(await page.getByTestId('learn.glance').locator('[role="listitem"]').count(), 3, 'Guides should show every at-a-glance item.');
+    await page.getByTestId('learn.reviewed').waitFor();
+    const firstSection = await page.getByRole('heading', { level: 2, name: 'Start with frequent opportunities' }).boundingBox();
+    if (width >= 390) assert.ok(firstSection.y + firstSection.height <= (width < 600 ? 844 : 900), `First guide section should start above the fold at ${width}px.`);
+    assert.ok(await page.getByTestId('learn.sources').isVisible(), 'Guide sources should be visible without a toggle.');
+    assert.equal(await page.getByTestId('learn.appCard').getAttribute('href'), '/#app', 'Guides should link to the app once.');
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `Guide overflow at ${width}px.`);
     await page.screenshot({ path: `${output}/${width}-care-article.png` });
-    const back = page.getByTestId('learn.audio.back'), play = page.getByTestId('learn.audio.play'), forward = page.getByTestId('learn.audio.forward');
-    const bounds = await Promise.all([back, play, forward].map(button => button.boundingBox()));
-    assert.ok(bounds[0].x < bounds[1].x && bounds[1].x < bounds[2].x && bounds.every(rect => rect.y === bounds[0].y), 'Skip buttons should flank Play on one row.');
-    assert.equal(await page.locator('.puptime-listener select').count(), 0);
-    const slower = page.getByTestId('learn.audio.slower'), faster = page.getByTestId('learn.audio.faster'), speed = page.getByTestId('learn.audio.speed');
-    await faster.click();
-    assert.equal(await speed.innerText(), '1.25×');
-    await faster.click();
-    assert.equal(await speed.innerText(), '1.5×');
-    assert.equal(await faster.isDisabled(), true);
-    assert.equal(await page.evaluate(() => window.guideAudio.playbackRate), 1.5);
-    await slower.click(); await slower.click(); await slower.click();
-    assert.equal(await speed.innerText(), '0.75×');
-    assert.equal(await slower.isDisabled(), true);
-    await faster.click();
-    await play.click();
-    await page.waitForFunction(() => window.guideAudio.currentTime > 0 && !window.guideAudio.paused);
-    await forward.click();
-    await page.waitForFunction(() => window.guideAudio.currentTime >= 15);
-    await play.click();
-    const before = await page.evaluate(() => window.guideAudio.currentTime);
-    await back.click();
-    assert.ok(Math.abs(await page.evaluate(() => window.guideAudio.currentTime) - (before - 15)) < 1, 'Back should seek 15 seconds.');
-    await page.getByTestId('learn.audio').screenshot({ path: `${output}/${width}-player.png` });
-    passed.push(`${width}px: guide search, matching backgrounds, large illustration, player order, real playback, 15-second seeking, and bounded speed buttons.`);
+    passed.push(`${width}px: guide search announcements, compact narrow cards, matching backgrounds, answer-first heading, glance, sources, and app link.`);
     console.log('PASS', passed.at(-1));
   }
   assert.deepEqual(errors, [], 'No browser errors.');

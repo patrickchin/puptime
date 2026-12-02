@@ -1,6 +1,6 @@
 # Puptime Privacy Policy
 
-Last updated: November 16, 2026
+Last updated: November 26, 2026
 
 Puptime is a puppy routine tracker developed by Patrick Chin. Local logging works without an account. This policy explains optional cloud accounts, the native app, and the public website.
 
@@ -14,7 +14,7 @@ Where configured, you can sign in with an email code, Google, or Apple. Puptime 
 
 Signing in does not upload puppy history or activate cloud sync. In account-enabled iPhone builds, choosing cloud sync uploads your puppy's profile (including an optional profile photo), activity, notes, routines, and supported preferences. Cloudflare D1 stores account/authentication records, and Cloudflare Durable Objects store synchronized puppy data and version history. Different sign-in methods are connected only through an explicit authenticated action; they are not silently joined by matching email addresses.
 
-Account actions happen in the native app: sign-in, explicit provider linking, cloud export, sign-out and cloud-account deletion. The official authentication SDK keeps native credentials in platform secure storage. The website also offers a limited [account-deletion page](https://puptime.pages.dev/delete-account): it verifies an existing account by email and uses an HttpOnly browser session cookie to authorize an explicit deletion. The page does not create an account, load puppy history or edit private data. It does not write email addresses or codes into URLs or browser storage, or load usage analytics. Account and care links otherwise offer to open Puptime.
+Account actions happen in the native app: sign-in, explicit provider linking, cloud export, sign-out and cloud-account deletion. The official authentication SDK keeps native credentials in platform secure storage. The website also offers a limited [account-deletion page](https://puptime.org/delete-account): it verifies an existing account by email and uses an HttpOnly browser session cookie to authorize an explicit deletion. The page does not create an account, load puppy history or edit private data. It does not write email addresses or codes into URLs or browser storage, or load usage analytics. Account and care links otherwise offer to open Puptime.
 
 ## Shared care
 
@@ -48,7 +48,7 @@ Entries exclude puppy records, names, emails, entered text, notes, photos, accou
 
 The website is hosted on Cloudflare Pages. Cloudflare handles network requests to serve and protect the website. Cloudflare Web Analytics measures aggregate traffic, page load performance, and Core Web Vitals without analytics cookies. See [Cloudflare Web Analytics](https://www.cloudflare.com/web-analytics/) and [Cloudflare's privacy policy](https://www.cloudflare.com/privacypolicy/).
 
-Optional product analytics use PostHog's EU cloud when a Puptime project is configured. PostHog is off until you choose **Allow analytics**. It measures public website visits, source-code clicks, and categories of browser failures. Browser account-action events are no longer captured. It uses an anonymous browser identifier stored in local storage. We do not send names, emails, account/provider identifiers, pet records, notes, email codes, authentication cookies, search terms, raw error messages, full URLs, query strings, URL fragments, or referrer URLs. Only known website route paths are included. Events request that PostHog disable GeoIP enrichment. Automatic click/text capture, person profiles, and session recordings are disabled. Network requests necessarily reach the analytics provider; see [PostHog's privacy policy](https://posthog.com/privacy) for its handling of service data.
+Optional product analytics use PostHog's EU cloud when a Puptime project is configured. PostHog is off until you choose **Allow analytics**. It measures public website visits, clicks on the website's download, app and source-code links, and categories of browser failures. Browser account-action events are no longer captured. It uses an anonymous browser identifier stored in local storage. We do not send names, emails, account/provider identifiers, pet records, notes, email codes, authentication cookies, search terms, raw error messages, full URLs, query strings, URL fragments, or referrer URLs. Only known website route paths are included. Events request that PostHog disable GeoIP enrichment. Automatic click/text capture, person profiles, and session recordings are disabled. Network requests necessarily reach the analytics provider; see [PostHog's privacy policy](https://posthog.com/privacy) for its handling of service data.
 
 Use **Analytics settings** in the website footer or guide header to withdraw consent. Declining stops PostHog capture and clears its stored browser identifier. The site also respects Do Not Track and Global Privacy Control for optional PostHog analytics. Your consent choice stays in this browser until changed or browser storage is cleared. Withdrawing consent does not erase events already received by PostHog. Cloudflare's aggregate traffic and performance measurement operates separately from this optional choice.
 
@@ -78,7 +78,7 @@ Your data remains on your device until you delete individual records or remove t
 
 Cloud data is retained when sync is paused or access expires. Deleting a log can leave earlier versions in cloud history. **Delete cloud account** in the native account screen requires recent sign-in and a separate system confirmation, and removes the account, its sign-in methods, sessions, and stored cloud records/history from the live service. It does not erase logs remaining on your devices or files you previously downloaded. For an Apple-linked account, Puptime also attempts to revoke its Apple authorization. If tokens are unavailable or Apple does not confirm revocation, app-data deletion still proceeds and the app directs you to remove Puptime in your Apple Account's Sign in with Apple settings.
 
-You can also [delete your cloud account without the app](https://puptime.pages.dev/delete-account) by verifying its existing email address, reviewing the named account and explicitly confirming deletion. This web form does not load optional analytics or puppy history. Verification does not delete anything automatically. If a response is interrupted, the page does not retry deletion or recreate an account; you can verify the same email again to review its current availability. Google and Apple accounts use their recorded email, including an Apple private relay address where applicable. Delivery to that inbox must remain available.
+You can also [delete your cloud account without the app](https://puptime.org/delete-account) by verifying its existing email address, reviewing the named account and explicitly confirming deletion. This web form does not load optional analytics or puppy history. Verification does not delete anything automatically. If a response is interrupted, the page does not retry deletion or recreate an account; you can verify the same email again to review its current availability. Google and Apple accounts use their recorded email, including an Apple private relay address where applicable. Delivery to that inbox must remain available.
 
 Cloudflare's recovery backups expire separately from live deletion. D1 account/authentication history can remain recoverable for up to seven days on Workers Free or thirty days on Workers Paid; SQLite Durable Object puppy data can remain recoverable for up to thirty days. Deletion does not immediately erase those provider-managed recovery copies. The retired account object keeps non-content metadata to reject old clients.
 
@@ -94,4 +94,4 @@ If Puptime's data practices change, this policy will be updated before the relev
 
 ## Contact
 
-For privacy or support questions, use the [Puptime support page](https://github.com/patrickchin/puptime/issues).
+For privacy or support questions, use the [Puptime support page](https://puptime.org/support).

@@ -12,7 +12,7 @@ const origin = 'http://127.0.0.1:8897', root = resolve('dist-web');
 const output = resolve('output/playwright/web-telemetry');
 mkdirSync(output, { recursive: true });
 writeFileSync(output + '/verification.json', JSON.stringify({ status: 'running', scope: 'Local collector only.' }));
-const bundle = readdirSync(root + '/_expo/static/js/web').filter(name => name.startsWith('index-') && name.endsWith('.js')).map(name => readFileSync(root + '/_expo/static/js/web/' + name, 'utf8')).join('');
+const bundle = readdirSync(root + '/_expo/static/js/web').filter(name => name.endsWith('.js')).map(name => readFileSync(root + '/_expo/static/js/web/' + name, 'utf8')).join('');
 assert.ok(bundle.includes('phc_synthetic_web_review') && bundle.includes(origin + '/telemetry'), 'Build with the documented synthetic token and localhost collector first.');
 const server = createServer((request, response) => {
   const pathname = decodeURIComponent(new URL(request.url, origin).pathname);
@@ -71,29 +71,43 @@ try {
   const session = await context(), page = await session.newPage();
   await session.addCookies([{ name: 'synthetic-private-cookie', value: 'never-telemetry', url: origin }]);
   await page.goto(origin + '/?email=private-query#private-fragment');
+  const focused = () => page.evaluate(() => document.activeElement?.textContent ?? '');
+  await page.getByRole('region', { name: 'Website analytics preferences' }).waitFor();
+  assert.notEqual(await focused(), 'Decline analytics', 'The automatic banner must not take focus on page load.');
   await page.getByRole('button', { name: 'Decline analytics', exact: true }).click();
   await pause(); assert.equal(requests.length, 0);
   await page.reload(); await pause(); assert.equal(requests.length, 0);
   pass('Fresh visitor, decline and declined reload make no analytics requests.');
   await page.getByRole('button', { name: 'Analytics settings', exact: true }).click();
+  assert.equal(await focused(), 'Decline analytics', 'Opening settings from the footer moves focus into the banner.');
   await page.getByRole('button', { name: 'Allow analytics', exact: true }).click();
+  assert.equal(await focused(), 'Analytics settings', 'A choice returns focus to the footer trigger.');
+  pass('Banner leaves focus alone on load, takes it when opened from the footer, and returns it after a choice.');
   await until(() => events.some(event => event.event === 'website_page_view'));
   const originalId = events[0].properties.distinct_id;
   await page.goto(origin + '/puppy-care/toilet-training?email=private-query#private-fragment');
   await until(() => events.some(event => event.properties.page === '/puppy-care/toilet-training'));
   await page.goto(origin + '/puppy-care/feeding?code=private-query#private-fragment');
   await until(() => events.some(event => event.properties.page === '/puppy-care/feeding'));
+  // Hold each click on the page so the CTA event is observed independently of navigation.
+  const holdNextClick = () => page.evaluate(() => document.addEventListener('click', event => event.preventDefault(), { once: true }));
+  await page.goto(origin + '/'); await holdNextClick(); await page.locator('.hero').getByRole('link', { name: 'Get Puptime', exact: true }).click();
+  await until(() => events.some(event => event.event === 'website_cta' && event.properties.destination === 'get_puptime' && event.properties.page === '/'));
+  await page.goto(origin + '/download');
+  await until(() => events.some(event => event.event === 'website_page_view' && event.properties.page === '/download'));
+  await holdNextClick(); await page.getByRole('link', { name: 'Download the APK', exact: true }).click();
+  await until(() => events.some(event => event.event === 'website_cta' && event.properties.destination === 'android_download' && event.properties.page === '/download'));
   await page.evaluate(() => window.dispatchEvent(new ErrorEvent('error', { message: 'private raw error', error: new Error('private raw error') })));
   await until(() => events.some(event => event.event === 'website_error'));
-  const keys = ['page', '$pathname', '$process_person_profile', '$geoip_disable', 'distinct_id', '$device_id', '$session_id', '$window_id', '$lib', '$lib_version', 'token', 'error_kind'];
+  const keys = ['page', '$pathname', '$process_person_profile', '$geoip_disable', 'distinct_id', '$device_id', '$session_id', '$window_id', '$lib', '$lib_version', 'token', 'error_kind', 'destination'];
   for (const event of events) {
-    assert.ok(['website_page_view', 'website_error'].includes(event.event));
+    assert.ok(['website_page_view', 'website_cta', 'website_error'].includes(event.event));
     assert.deepEqual(Object.keys(event.properties).filter(key => !keys.includes(key)), []);
     assert.equal(event.properties.$geoip_disable, true);
     assert.equal(event.properties.$process_person_profile, false);
     assert.doesNotMatch(JSON.stringify(event), /private-query|private-fragment|private raw error|https?:\/\//);
   }
-  pass('Installed SDK sends only allowlisted anonymous page/error events, with no URLs or private strings.');
+  pass('Installed SDK sends only allowlisted anonymous page, download-link and error events, with no URLs or private strings.');
   await page.getByRole('button', { name: 'Analytics settings', exact: true }).click();
   await page.getByRole('button', { name: 'Decline analytics', exact: true }).click();
   const stopped = requests.length;
