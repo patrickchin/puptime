@@ -17,6 +17,7 @@ import {createLocalRuntime} from '../src/local/runtime-factory.ts';
 import {pushResponseSchema,pullPageSchema,mutationSchema} from '../src/cloud/protocol.ts';
 import {nativeSnapshot,assertNativeTransition,assertNativeDetached,assertNativeDrained,assertEmptyIosRestoreSources,capturedJson,nativeAuthUiFlags} from './native-account-evidence.mjs';
 import {startupEvidence} from './native-startup-evidence.mjs';
+import {assertBuild35Checkpoint,inspectBuild35SimulatorInputs,readUpgradeBackups} from './verify-ios-build35-inputs.mjs';
 import {readNativeCommandState} from './native-command-evidence.mjs';
 import {assertArchivedSource,nativeCodeFingerprint} from './native-runtime-inputs.mjs';
 import {deleteOwnedSimulator,installTaskCleanup,ownProcess} from './native-task-cleanup.mjs';
@@ -25,9 +26,12 @@ import {standardFixtureEnvironment,runStandardSuite} from './native-standard-sui
 const [platform,initialDevice,host,consent,destination='build/guest-account-'+platform,onboarding]=process.argv.slice(2);
 let device=initialDevice;
 assert.ok(['ios','android'].includes(platform));
-assert.ok(onboarding===undefined||['--onboarding-sign-in','--account-deletion','--puppy-comparison','--offline-lifecycle','--account-isolation','--photo-lifecycle','--deletion-faults','--enrolled-runtime-upgrade','--standard-csv','--standard-all'].includes(onboarding));
+assert.ok(onboarding===undefined||['--onboarding-sign-in','--account-deletion','--puppy-comparison','--offline-lifecycle','--account-isolation','--photo-lifecycle','--deletion-faults','--enrolled-runtime-upgrade','--simulator-build35-upgrade','--standard-csv','--standard-all'].includes(onboarding));
 const standard=onboarding==='--standard-csv'||onboarding==='--standard-all';
-const android=platform==='android',deleting=onboarding==='--account-deletion',onboardingSignIn=onboarding==='--onboarding-sign-in',comparing=onboarding==='--puppy-comparison',offline=onboarding==='--offline-lifecycle',isolating=onboarding==='--account-isolation',photographing=onboarding==='--photo-lifecycle',deletionFaults=onboarding==='--deletion-faults',upgrading=onboarding==='--enrolled-runtime-upgrade';
+const build35Upgrade=onboarding==='--simulator-build35-upgrade';
+const build35Case=process.env.PUPTIME_BUILD35_CASE;
+if(build35Upgrade)assert.ok(['signed-in','signed-out'].includes(build35Case));
+const android=platform==='android',deleting=onboarding==='--account-deletion',onboardingSignIn=onboarding==='--onboarding-sign-in',comparing=onboarding==='--puppy-comparison',offline=onboarding==='--offline-lifecycle',isolating=onboarding==='--account-isolation',photographing=onboarding==='--photo-lifecycle',deletionFaults=onboarding==='--deletion-faults',upgrading=onboarding==='--enrolled-runtime-upgrade'||build35Upgrade;
 assert.ok(!(comparing||offline||isolating||photographing||deletionFaults||upgrading)||!android,'Extended lifecycle cases use the dedicated iOS verification path.');
 assert.ok(!standard||!android,'The fixed standard selections are iOS only.');
 assert.equal(consent,'--replace-synthetic','Use PLATFORM DEVICE HOST --replace-synthetic [OUTPUT].');
@@ -111,6 +115,7 @@ async function flow(name,env={}){
     let ui={inspected:false};
     try{if(hierarchy&&statSync(join(artifacts,hierarchy)).size<=2097152)ui={inspected:true,fields:nativeAuthUiFlags(JSON.parse(readFileSync(join(artifacts,hierarchy),'utf8')),{email,code})};}catch{/* Keep the actual driver failure; record no unprojected value. */}
     writeFileSync(join(output,'fixture-auth-readiness.json'),JSON.stringify({phase:name,flowSequence,ui,responses:authResponses},null,2)+'\n');
+    if(['signed-in','signed-out'].includes(process.env.PUPTIME_BUILD35_CASE))try{writeFileSync(join(output,'fixture-build35-command.json'),JSON.stringify({phase:name,...readNativeCommandState(artifacts)},null,2)+'\n',{mode:0o600});}catch{/* Keep the original failure. */}
     if(name==='onboarding-request'||name==='onboarding-verify')try{writeFileSync(join(output,'fixture-onboarding-command.json'),JSON.stringify({phase:name,flowSequence,...readNativeCommandState(artifacts)},null,2)+'\n',{flag:'wx',mode:0o600});}catch{/* Preserve the original flow failure and existing cleanup. */}
     if(name==='add-logs')try{writeFileSync(join(output,'fixture-add-logs-command.json'),JSON.stringify({phase:'add-logs',flowSequence,...readNativeCommandState(artifacts)},null,2)+'\n',{mode:0o600});}catch{/* Preserve the original flow failure and existing cleanup. */}
     if(name==='comparison-preview'){
@@ -368,7 +373,12 @@ function readEnrolledInputs(){
 }
 function embeddedEntitlements(binary){return inspectCommand('otool',['-arch','arm64','-s','__TEXT','__entitlements',binary]).split('\n').filter(line=>/^[a-f0-9]{8,16}\s/i.test(line)).map(line=>line.trim().split(/\s+/).slice(1).join('')).join('');}
 async function historicalBundle(name,bundleEnv){
- const cut=runtimeInputs.runtimes.find(value=>value.name===name);assert.ok(cut);assertArchivedSource(cut.sourceRoot,cut.sourceFiles);
+ const cut=runtimeInputs.runtimes.find(value=>value.name===name);assert.ok(cut);
+ if(build35Upgrade){
+  const {bundle,proof}=cut;runtimeBundles.set(name,{bundle,proof});runtimeProvenance.push(proof);
+  return bundle;
+ }
+ assertArchivedSource(cut.sourceRoot,cut.sourceFiles);
  const directory=mkdtempSync(join(privateDir,'runtime-'+name+'-')),source=join(directory,'source'),bundle=join(directory,'Puptime.app');
  cpSync(cut.sourceRoot,source,{recursive:true});cpSync(cut.host,bundle,{recursive:true});
  symlinkSync(realpathSync('node_modules'),join(source,'node_modules'),'dir');
@@ -384,23 +394,61 @@ async function historicalBundle(name,bundleEnv){
  runtimeBundles.set(name,{bundle,proof});runtimeProvenance.push(proof);writeFileSync(join(output,'controlled-runtime-provenance.json'),JSON.stringify({stage:'controlled-origin-bundle-preparation',upgradeExecuted:false,originModified:true,originalInstalledBytes:false,runtimes:runtimeProvenance},null,2)+'\n');
  return bundle;
 }
-function assertInstalledHistorical(name){const {bundle,proof}=runtimeBundles.get(name),installed=simctl('get_app_container',device,app,'app');assert.equal(sha256(join(installed,'main.jsbundle')),proof.controlledJavaScriptSHA256);assert.equal(sha256(join(installed,'Puptime')),proof.resignedExecutableSHA256);assert.equal(sha256(join(installed,'Info.plist')),sha256(join(bundle,'Info.plist')));proof.installedVerified=true;}
+function assertInstalledHistorical(name){const {bundle,proof}=runtimeBundles.get(name),installed=simctl('get_app_container',device,app,'app');assert.equal(sha256(join(installed,'main.jsbundle')),proof.controlledJavaScriptSHA256);assert.equal(sha256(join(installed,'Puptime')),proof.resignedExecutableSHA256);assert.equal(sha256(join(installed,'Info.plist')),sha256(join(bundle,'Info.plist')));if(build35Upgrade)assert.equal(sha256(join(installed,'Assets.car')),proof.catalogSHA256);proof.installedVerified=true;}
 async function verifyEnrolledRuntimeUpgrade(){
- assertInstalledHistorical('older');await flow('prepare');await flow('add-logs',{BATCHES:'4',EXPECTED_COUNT:'12'});await signIn();await flow('enable',{EXPECTED_COUNT:'12'});
+ assertInstalledHistorical('older');await flow('prepare',build35Upgrade?{REQUEST_PRELAUNCHED:'true'}:{});await flow('add-logs',{BATCHES:'4',EXPECTED_COUNT:'12'});await signIn();await flow('enable',{EXPECTED_COUNT:'12'});
  const enrolled=snapshot(),owner=enrolled.owner[0].account_id,cloudBefore=await assertCloud(enrolled.events);assert.equal(enrolled.pending,0);
  await transport('offline');await flow('add-logs',{BATCHES:'1',EXPECTED_COUNT:'15'});await until(()=>snapshot().pending===3,'Capture three original old-runtime pending mutations.');
  simctl('terminate',device,app);const queued=snapshot(),acceptedStart=wireAccepted.length,pageStart=wirePages.length;
  assert.equal((await remote({inspectBehindFault:true})).length,12);const identityBefore={...identityRequests},enrollBefore=requestCounts.enroll;
  const bundle=await historicalBundle('newer',{...childEnv,CI:'false',EXPO_PUBLIC_CLOUD_API_URL:front});
+ const container=simctl('get_app_container',device,app,'data'),beforeFiles=build35Upgrade?readUpgradeBackups(container):null,installStarted=Date.now();
  simctl('install',device,bundle);assertInstalledHistorical('newer');assertNativeTransition(queued.tables,snapshot().tables);
- runtimePhase='newer';await flow('reopen-offline',{EXPECTED_COUNT:'15'});assertNativeTransition(queued.tables,snapshot().tables);assert.deepEqual(identityRequests,identityBefore);assert.equal(requestCounts.enroll,enrollBefore);
- await transport('online');await flow('resume-sync');const drained=drainReceipt(queued,acceptedStart,pageStart);assert.deepEqual(drained.events,queued.events);assert.equal(drained.owner[0].account_id,owner);
+ runtimePhase='newer';await flow('reopen-offline',{EXPECTED_COUNT:'15'});const reopened=snapshot();
+ if(build35Upgrade){
+  assert.equal(simctl('get_app_container',device,app,'data'),container);
+  assertBuild35Checkpoint(queued.tables,reopened.tables,beforeFiles,readUpgradeBackups(container),installStarted);
+ }else assertNativeTransition(queued.tables,reopened.tables);
+ assert.deepEqual(identityRequests,identityBefore);assert.equal(requestCounts.enroll,enrollBefore);
+ await transport('online');await flow('resume-sync');const drained=drainReceipt(reopened,acceptedStart,pageStart);assert.deepEqual(drained.events,queued.events);assert.equal(drained.owner[0].account_id,owner);
  assert.ok(newerSdkCookie,'Observe the actual newer native SDK successful push cookie, not a retained inspector credential.');const identity=await inspectSession(newerSdkCookie);assert.equal(identity.status,200);assert.equal(identity.body.user.id,owner);
  const cloudAfter=await assertCloud(drained.events);for(const record of cloudBefore)assert.deepEqual(cloudAfter.find(value=>value.id===record.id),record);
  assert.deepEqual(identityRequests,identityBefore);assert.equal(requestCounts.enroll,enrollBefore);
  const stable=snapshot();await flow('reopen',{EXPECTED_COUNT:'15'});assertNativeTransition(stable.tables,snapshot().tables);assert.deepEqual(await remote(),cloudAfter);assert.deepEqual(identityRequests,identityBefore);assert.equal(requestCounts.enroll,enrollBefore);
  receipts.push({phase:'enrolled-runtime-replacement',oldLocalEvents:15,oldRemoteEvents:12,pendingPreserved:3,all14TablesChecked:true,savedSdkIdentityVerified:true,noReauthenticationOrEnrollment:true,finalCloudEvents:15,finalRestartExact14Tables:true});
+ if(build35Upgrade){checks.push('Simulator 34 to 35 preserves the saved session, exact queued writes, existing backups, and writes a complete before-update checkpoint.');return;}
  checks.push('Exact historical old/new sources on their separately attested native hosts, rebuilt only for the same temporary HTTPS origin; real old UI/SDK enrolls12logs and leaves3offline writes. Without uninstall/reset/re-auth, installing newer preserves every table/payload/generation, actual newer SDK drains3exact acknowledgements under the original account, and15cloud records/revisions plus all14tables survive cold restart. Controlled origin/ad-hoc resign, not untouched-original, numeric store, provider or current-candidate qualification.');
+}
+async function verifyBuild35SignedOutUpgrade(){
+ assertInstalledHistorical('older');
+ await flow('prepare',{REQUEST_PRELAUNCHED:'true'});await flow('add-logs',{BATCHES:'4',EXPECTED_COUNT:'12'});await signIn();await flow('enable',{EXPECTED_COUNT:'12'});
+ const signed=snapshot(),owner=signed.owner[0].account_id,oldSession=cookie;
+ const cloudBefore=await assertCloud(signed.events);
+ await flow('sign-out');assertNativeDetached(signed.tables,snapshot().tables);
+ assert.equal((await inspectSession(oldSession)).status,401);
+ await flow('add-logs',{BATCHES:'1',EXPECTED_COUNT:'15'});
+ await flow('reopen-guest',{EXPECTED_COUNT:'15',OFFLINE:'false'});
+ simctl('terminate',device,app);
+ const before=snapshot(),container=simctl('get_app_container',device,app,'data');
+ assert.equal(before.owner.length,0);assert.equal(before.pending,0);assert.equal(before.events.length,15);
+ const beforeFiles=readUpgradeBackups(container),requestsBefore={...requestCounts},identitiesBefore={...identityRequests};
+ const bundle=await historicalBundle('newer'),installStarted=Date.now();
+ simctl('install',device,bundle);assertInstalledHistorical('newer');
+ assert.equal(simctl('get_app_container',device,app,'data'),container);
+ assertNativeTransition(before.tables,snapshot().tables);
+ await flow('reopen-guest',{EXPECTED_COUNT:'15',OFFLINE:'false'});
+ assertBuild35Checkpoint(before.tables,snapshot().tables,beforeFiles,readUpgradeBackups(container),installStarted);
+ assert.deepEqual(requestCounts,requestsBefore);assert.deepEqual(identityRequests,identitiesBefore);
+ assert.equal((await inspectSession(oldSession)).status,401);
+ await signIn();await flow('enable',{EXPECTED_COUNT:'15'});
+ const reconnected=snapshot();
+ assert.deepEqual(reconnected.events,before.events);assert.deepEqual(reconnected.tables.local_revisions,before.tables.local_revisions);
+ assert.equal(reconnected.owner[0].account_id,owner);assert.equal(reconnected.pending,0);
+ const cloudAfter=await assertCloud(reconnected.events);
+ for(const event of cloudBefore)assert.deepEqual(cloudAfter.find(value=>value.id===event.id),event);
+ await flow('reopen',{EXPECTED_COUNT:'15'});
+ assertNativeTransition(reconnected.tables,snapshot().tables);assert.deepEqual(await remote(),cloudAfter);
+ checks.push('Numeric Simulator upgrade preserves signed-out history and protected backups. Same-account reconnect uploads three local records without changing the prior cloud records.');
 }
 function deletionState(tables){const row=tables.metadata.find(row=>row.key==='cloud_account_deletion');assert.ok(row);const state=JSON.parse(row.value);assert.equal(state.stage,'unconfirmed');return state;}
 async function verifyDeletionFaults(){
@@ -506,7 +554,7 @@ try{
   markStartup('existing-store-check');
   const old=sqliteDirectory();
   if(standard)assert.ok(!existsSync(join(old,'puptime-v2.db')),'Standard cases require a genuinely fresh task simulator.');
-  if(upgrading){assert.ok(!existsSync(join(old,'puptime-v2.db')),'Start the historical case on a genuinely fresh owned simulator.');runtimeInputs=readEnrolledInputs();}
+  if(upgrading){assert.ok(!existsSync(join(old,'puptime-v2.db')),'Start the historical case on a genuinely fresh owned simulator.');runtimeInputs=build35Upgrade?inspectBuild35SimulatorInputs(process.env.PUPTIME_BUILD35_ARTIFACTS,front,sha256):readEnrolledInputs();}
   if(existsSync(join(old,'puptime-v2.db'))){
     const prior=database();try{assert.equal(prior.prepare('SELECT COUNT(*) n FROM local_sync_owner').get().n,0,'Do not replace another account fixture.');}finally{prior.close();}
     cpSync(old,join(privateDir,'previous-synthetic-sqlite'),{recursive:true});
@@ -643,7 +691,13 @@ try{
     adb('install','-r',resolve(host));
     console.log('PASS isolated Android HTTPS native build');
   }else{
-  if(upgrading){iosFixtureHost=await historicalBundle('older',bundleEnv);simctl('install',device,iosFixtureHost);assertInstalledHistorical('older');}
+  if(upgrading){
+   iosFixtureHost=await historicalBundle('older',bundleEnv);simctl('install',device,iosFixtureHost);assertInstalledHistorical('older');
+   if(build35Upgrade){
+    await run('xcrun',['simctl','launch',device,app],childEnv,process.cwd(),120000);
+    console.log('Verified direct launch on the fresh Simulator fixture.');
+   }
+  }
   else{
   markStartup('candidate-bundle-copy');
   const bundle=join(privateDir,'Puptime.app');cpSync(host,bundle,{recursive:true});iosFixtureHost=bundle;
@@ -701,7 +755,8 @@ try{
   if(isolating)await verifyAccountIsolation();
   if(photographing)await verifyPhotoLifecycle();
   if(deletionFaults)await verifyDeletionFaults();
-  if(upgrading)await verifyEnrolledRuntimeUpgrade();
+  if(build35Upgrade&&build35Case==='signed-out')await verifyBuild35SignedOutUpgrade();
+  else if(upgrading)await verifyEnrolledRuntimeUpgrade();
   if(!onboardingSignIn&&!deleting&&!comparing&&!offline&&!isolating&&!photographing&&!deletionFaults&&!upgrading){
   await flow('prepare');assert.equal(snapshot().events.length,0);
   assert.ok(requests.has('/api/config'),'The real app must reach this isolated backend before any sign-in attempt.');
@@ -743,7 +798,7 @@ try{
   }
   assert.equal(task.signal,null);
   rmSync(join(output,'failure-redacted.log'),{force:true});
-  writeFileSync(join(output,'verification.json'),JSON.stringify({status:'passed',checks,receipts,...(upgrading?{stage:'controlled-origin-enrolled-runtime-replacement',upgradeExecuted:true,originModified:true,originalInstalledBytes:false,runtimes:runtimeProvenance}:{}),scope:upgrading?'Exact historical source/native pairs with controlled-origin release JS and ad-hoc signing; actual native SDK and isolated local HTTPS Better Auth/D1/SQLite DO. No credential injection, owner data, provider OAuth, untouched-original, numeric store or final current-candidate qualification.':android?'Android Debug native host with normal embedded release JS and isolated local HTTPS Better Auth/D1/SQLite DO; actual native email SDK and Keystore. Its temporary CA is trusted only in the ignored Debug source set, restored after the run. Production onboarding is tested separately in the Release APK. No real email, production account, session injection or mocked sync.':'Release bundle and actual native email SDK with isolated local HTTPS Better Auth/D1/SQLite DO. Simulator trusts the fixture certificate. No real email, production account, session injection or mocked sync.'},null,2)+'\n');
+  writeFileSync(join(output,'verification.json'),JSON.stringify({status:'passed',checks,receipts,...(upgrading?{stage:'controlled-origin-enrolled-runtime-replacement',upgradeExecuted:true,originModified:true,originalInstalledBytes:false,runtimes:runtimeProvenance}:{}),scope:build35Upgrade?'Source-derived iOS Simulator 34 to 35 with local HTTPS Better Auth/D1/DO and synthetic history. No TestFlight IPA installation or production connections.':upgrading?'Exact historical source/native pairs with controlled-origin release JS and ad-hoc signing; actual native SDK and isolated local HTTPS Better Auth/D1/SQLite DO. No credential injection, owner data, provider OAuth, untouched-original, numeric store or final current-candidate qualification.':android?'Android Debug native host with normal embedded release JS and isolated local HTTPS Better Auth/D1/SQLite DO; actual native email SDK and Keystore. Its temporary CA is trusted only in the ignored Debug source set, restored after the run. Production onboarding is tested separately in the Release APK. No real email, production account, session injection or mocked sync.':'Release bundle and actual native email SDK with isolated local HTTPS Better Auth/D1/SQLite DO. Simulator trusts the fixture certificate. No real email, production account, session injection or mocked sync.'},null,2)+'\n');
   completed=true;markStartup('case-result','passed');
   console.log('PASS '+(upgrading?'controlled-origin enrolled runtime replacement':deletionFaults?'pending native deletion cancellation, retries and lost response':photographing?'native profile photo failure, roundtrip and restore':isolating?'expired session and account isolation':offline?'offline writes, replay and pending logout':deleting?'native account deletion':comparing?'named puppy comparison':onboardingSignIn?'welcome sign-in and session recovery':android?'guest account preservation and empty-database recovery':'guest account preservation and inspected empty-device recovery')+': '+output);
   }
