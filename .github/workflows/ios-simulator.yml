@@ -303,7 +303,7 @@ jobs:
     name: Original iOS runtimes (${{ inputs.upgrade_stage }})
     if: github.event_name == 'workflow_dispatch' && inputs.suite == 'accounts' && inputs.account_case == 'upgrade'
     runs-on: macos-26
-    timeout-minutes: 60
+    timeout-minutes: ${{ inputs.upgrade_stage == 'build-35' && 135 || 60 }}
     permissions:
       contents: read
       actions: read

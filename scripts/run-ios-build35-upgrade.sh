@@ -68,8 +68,7 @@ npm ci --no-audit --no-fund >"$scratch/npm.log" 2>&1
 product="$scratch/derived/Build/Products/Release-iphonesimulator/Puptime.app"
 compile() {
   local build=$1 plist status category log
-  stage="native-config-$build"
-  npx expo prebuild --platform ios --no-install >"$scratch/prebuild-$build.log" 2>&1
+  stage="native-version-$build"
   for plist in ios/Puptime/Info.plist ios/ExpoWidgetsTarget/Info.plist ios/PuptimeQuickLogNotification/Info.plist; do
     plutil -replace CFBundleVersion -string "$build" "$plist"
   done
@@ -105,9 +104,25 @@ compile() {
   printf 'Compiled Simulator %s and verified its signature.\n' "$build"
 }
 
+stage=native-config-34
+npx expo prebuild --platform ios --no-install >"$scratch/prebuild-34.log" 2>&1
 compile 34
-git -C "$driver" show "$newTree:assets/launcher-icon.png" > assets/launcher-icon.png
-test "$(git -C "$driver" hash-object assets/launcher-icon.png)" = d7de141df571774a532f43d350b9d054affefde7
+
+# Expo prebuild regenerates internal extension target IDs. Render the candidate
+# icon separately so the CocoaPods project and DerivedData can be reused.
+stage=native-config-35
+mkdir "$scratch/candidate"
+git -C "$driver" archive "$newTree" | tar -xf - -C "$scratch/candidate"
+ln -s "$scratch/runtime/node_modules" "$scratch/candidate/node_modules"
+(cd "$scratch/candidate" && npx expo prebuild --platform ios --no-install) >"$scratch/prebuild-35.log" 2>&1
+cp "$scratch/candidate/assets/launcher-icon.png" assets/launcher-icon.png
+test "$(git hash-object --stdin < assets/launcher-icon.png)" = d7de141df571774a532f43d350b9d054affefde7
+icon=ios/Puptime/Images.xcassets/AppIcon.appiconset/App-Icon-1024x1024@1x.png
+if cmp -s "$icon" "$scratch/candidate/$icon"; then
+  echo "The generated candidate icon unexpectedly matches build 34."
+  exit 1
+fi
+cp "$scratch/candidate/$icon" "$icon"
 compile 35
 
 # Test the reconstructed app on isolated native storage and local HTTPS only.
@@ -124,7 +139,7 @@ for scenario in signed-in signed-out; do
   output="$scratch/$scenario"
   if PUPTIME_BUILD35_CASE="$scenario" node scripts/verify-ios-guest-account.mjs \
       "$device" "$storeDir/34/Puptime.app" --replace-synthetic "$output" --simulator-build35-upgrade \
-      >"$scratch/case-$scenario.log" 2>&1; then
+      2>&1 | tee "$scratch/case-$scenario.log" | awk '/^PASS native account phase: [a-z-]+$/ {print}'; then
     jq -e '.status == "passed" and .upgradeExecuted and ([.runtimes[].installedVerified] == [true,true])' \
       "$output/verification.json" >/dev/null
     printf '%s: synthetic iOS Simulator 34 to 35 passed.\n' "$scenario"
