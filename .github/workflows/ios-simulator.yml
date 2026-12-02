@@ -343,13 +343,35 @@ jobs:
             exercise) node scripts/verify-ios-runtime-upgrade.mjs --replace-synthetic build/native-runtime-replacement ;;
             *) exit 2 ;;
           esac
+      - name: Identify the Simulator fixture toolchain
+        if: inputs.upgrade_stage == 'build-35'
+        id: build35-toolchain
+        run: |
+          xcode_build=$(xcodebuild -version | awk '/^Build version / {print $3}')
+          [[ "$xcode_build" =~ ^[0-9A-Za-z]+$ ]]
+          echo "build=$xcode_build" >> "$GITHUB_OUTPUT"
+      - name: Restore compiled synthetic Simulator inputs
+        if: inputs.upgrade_stage == 'build-35'
+        id: build35-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/puptime-build35-runtime-apps
+          key: puptime-34-35-simulator-v1-${{ runner.arch }}-${{ steps.build35-toolchain.outputs.build }}-01a505afe8d49e1e533f8f93af0afada97b4c93c-93356c98304f3dc6615bd1d246e00d5b4aa58407
       - name: Exercise reconstructed Simulator builds 34 and 35
         if: inputs.upgrade_stage == 'build-35'
         env:
           GH_TOKEN: ${{ github.token }}
           MAESTRO_CLI_NO_ANALYTICS: '1'
           MAESTRO_DRIVER_STARTUP_TIMEOUT: '300000'
+          PUPTIME_BUILD35_CACHE_HIT: ${{ steps.build35-cache.outputs.cache-hit }}
         run: bash scripts/run-ios-build35-upgrade.sh
+      - name: Cache only verified pre-install Simulator apps
+        if: always() && inputs.upgrade_stage == 'build-35' && env.PUPTIME_BUILD35_CACHE_VERIFIED == 'true' && steps.build35-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/puptime-build35-runtime-apps
+          key: ${{ steps.build35-cache.outputs.cache-primary-key }}
       - name: Upload bounded runtime receipts (inspection is not an upgrade pass)
         if: always() && inputs.upgrade_stage != 'build-35'
         uses: actions/upload-artifact@v6

@@ -54,8 +54,8 @@ printf 'Exact source trees verified, 34 %s and 35 %s\n' "$oldTree" "$newTree"
 if [[ "${1:-}" = --inspect-trees ]]; then exit 0; fi
 test "${GITHUB_REPOSITORY:-}" = "$repository"
 
-storeDir="$scratch/artifacts"
-mkdir -p "$scratch/runtime" "$storeDir"/{34,35}
+storeDir="$(cd "$RUNNER_TEMP" && pwd -P)/puptime-build35-runtime-apps"
+mkdir -p "$scratch/runtime"
 git archive "$oldTree" | tar -xf - -C "$scratch/runtime"
 cd "$scratch/runtime"
 export CI=1 EXPO_NO_DOTENV=1 EXPO_NO_TELEMETRY=1
@@ -104,29 +104,46 @@ compile() {
   printf 'Compiled Simulator %s and verified its signature.\n' "$build"
 }
 
-stage=native-config-34
-npx expo prebuild --platform ios --no-install >"$scratch/prebuild-34.log" 2>&1
-compile 34
+if [[ "${PUPTIME_BUILD35_CACHE_HIT:-}" != true ]]; then
+  if [[ -e "$storeDir" ]]; then mv "$storeDir" "$scratch/nonexact-cache"; fi
+  mkdir -p "$storeDir"/{34,35}
+  stage=native-config-34
+  npx expo prebuild --platform ios --no-install >"$scratch/prebuild-34.log" 2>&1
+  compile 34
 
-# Expo prebuild regenerates internal extension target IDs. Render the candidate
-# icon separately so the CocoaPods project and DerivedData can be reused.
-stage=native-config-35
-mkdir "$scratch/candidate"
-git -C "$driver" archive "$newTree" | tar -xf - -C "$scratch/candidate"
-ln -s "$scratch/runtime/node_modules" "$scratch/candidate/node_modules"
-(cd "$scratch/candidate" && npx expo prebuild --platform ios --no-install) >"$scratch/prebuild-35.log" 2>&1
-cp "$scratch/candidate/assets/launcher-icon.png" assets/launcher-icon.png
-test "$(git hash-object --stdin < assets/launcher-icon.png)" = d7de141df571774a532f43d350b9d054affefde7
-icon=ios/Puptime/Images.xcassets/AppIcon.appiconset/App-Icon-1024x1024@1x.png
-if cmp -s "$icon" "$scratch/candidate/$icon"; then
-  echo "The generated candidate icon unexpectedly matches build 34."
-  exit 1
+  # Expo prebuild regenerates internal extension target IDs. Render the candidate
+  # icon separately so the CocoaPods project and DerivedData can be reused.
+  stage=native-config-35
+  mkdir "$scratch/candidate"
+  git -C "$driver" archive "$newTree" | tar -xf - -C "$scratch/candidate"
+  ln -s "$scratch/runtime/node_modules" "$scratch/candidate/node_modules"
+  (cd "$scratch/candidate" && npx expo prebuild --platform ios --no-install) >"$scratch/prebuild-35.log" 2>&1
+  cp "$scratch/candidate/assets/launcher-icon.png" assets/launcher-icon.png
+  test "$(git hash-object --stdin < assets/launcher-icon.png)" = d7de141df571774a532f43d350b9d054affefde7
+  icon=ios/Puptime/Images.xcassets/AppIcon.appiconset/App-Icon-1024x1024@1x.png
+  if cmp -s "$icon" "$scratch/candidate/$icon"; then
+    echo "The generated candidate icon unexpectedly matches build 34."
+    exit 1
+  fi
+  cp "$scratch/candidate/$icon" "$icon"
+  compile 35
 fi
-cp "$scratch/candidate/$icon" "$icon"
-compile 35
 
-# Test the reconstructed app on isolated native storage and local HTTPS only.
-cp "$driver/scripts/verify-native-guest-account.mjs" "$driver/scripts/verify-ios-build35-inputs.mjs" scripts/
+# Verify both app bundles before using or storing them. Cache only these
+# pre-install, loopback-configured binaries, never Simulator storage or logs.
+cp "$driver/scripts/"{verify-native-guest-account,verify-ios-build35-inputs}.mjs scripts/
+stage=validate-simulator-apps
+node --input-type=module - "$storeDir" <<'JS' >"$scratch/validate-apps.log" 2>&1
+import {createHash} from 'node:crypto';
+import {readFileSync} from 'node:fs';
+import {inspectBuild35SimulatorInputs} from './scripts/verify-ios-build35-inputs.mjs';
+inspectBuild35SimulatorInputs(process.argv[2],process.env.EXPO_PUBLIC_CLOUD_API_URL,
+  path=>createHash('sha256').update(readFileSync(path)).digest('hex'));
+JS
+echo 'Both Simulator apps passed fixture input validation.'
+echo 'PUPTIME_BUILD35_CACHE_VERIFIED=true' >>"$GITHUB_ENV"
+# Apply only the earlier verified test-driver adjustments after compilation.
+git apply --unidiff-zero "$scriptDir/fixtures/ios-build35-verified-flows.patch"
 runtime=$(xcrun simctl list runtimes -j | jq -er '[.runtimes[] | select(.isAvailable and (.identifier | contains("iOS-26")))][-1].identifier')
 failed=0
 for scenario in signed-in signed-out; do
@@ -139,7 +156,7 @@ for scenario in signed-in signed-out; do
   output="$scratch/$scenario"
   if PUPTIME_BUILD35_CASE="$scenario" node scripts/verify-ios-guest-account.mjs \
       "$device" "$storeDir/34/Puptime.app" --replace-synthetic "$output" --simulator-build35-upgrade \
-      2>&1 | tee "$scratch/case-$scenario.log" | awk '/^PASS native account phase: [a-z-]+$/ {print}'; then
+      2>&1 | tee "$scratch/case-$scenario.log" | awk '/^(PASS native account phase: [a-z-]+|Verified direct launch on the fresh Simulator fixture[.])$/ {print}'; then
     jq -e '.status == "passed" and .upgradeExecuted and ([.runtimes[].installedVerified] == [true,true])' \
       "$output/verification.json" >/dev/null
     printf '%s: synthetic iOS Simulator 34 to 35 passed.\n' "$scenario"
@@ -148,6 +165,12 @@ for scenario in signed-in signed-out; do
     printf '%s: synthetic iOS Simulator case failed.\n' "$scenario"
     if [[ -f "$output/sdk-startup-stage.json" ]]; then
       jq -c '{stage,status,failure}' "$output/sdk-startup-stage.json"
+    fi
+    if [[ -f "$output/fixture-native-reach.json" ]]; then
+      jq -c '{phase,configReached,sessionReached,accountReached}' "$output/fixture-native-reach.json"
+    fi
+    if [[ -f "$output/fixture-build35-command.json" ]]; then
+      jq -c '{phase,status,kind,targetId,sequence}' "$output/fixture-build35-command.json"
     fi
   fi
   xcrun simctl shutdown "$device" >/dev/null 2>&1 || true

@@ -115,6 +115,7 @@ async function flow(name,env={}){
     let ui={inspected:false};
     try{if(hierarchy&&statSync(join(artifacts,hierarchy)).size<=2097152)ui={inspected:true,fields:nativeAuthUiFlags(JSON.parse(readFileSync(join(artifacts,hierarchy),'utf8')),{email,code})};}catch{/* Keep the actual driver failure; record no unprojected value. */}
     writeFileSync(join(output,'fixture-auth-readiness.json'),JSON.stringify({phase:name,flowSequence,ui,responses:authResponses},null,2)+'\n');
+    if(['signed-in','signed-out'].includes(process.env.PUPTIME_BUILD35_CASE))try{writeFileSync(join(output,'fixture-build35-command.json'),JSON.stringify({phase:name,...readNativeCommandState(artifacts)},null,2)+'\n',{mode:0o600});}catch{/* Keep the original failure. */}
     if(name==='onboarding-request'||name==='onboarding-verify')try{writeFileSync(join(output,'fixture-onboarding-command.json'),JSON.stringify({phase:name,flowSequence,...readNativeCommandState(artifacts)},null,2)+'\n',{flag:'wx',mode:0o600});}catch{/* Preserve the original flow failure and existing cleanup. */}
     if(name==='add-logs')try{writeFileSync(join(output,'fixture-add-logs-command.json'),JSON.stringify({phase:'add-logs',flowSequence,...readNativeCommandState(artifacts)},null,2)+'\n',{mode:0o600});}catch{/* Preserve the original flow failure and existing cleanup. */}
     if(name==='comparison-preview'){
@@ -395,7 +396,7 @@ async function historicalBundle(name,bundleEnv){
 }
 function assertInstalledHistorical(name){const {bundle,proof}=runtimeBundles.get(name),installed=simctl('get_app_container',device,app,'app');assert.equal(sha256(join(installed,'main.jsbundle')),proof.controlledJavaScriptSHA256);assert.equal(sha256(join(installed,'Puptime')),proof.resignedExecutableSHA256);assert.equal(sha256(join(installed,'Info.plist')),sha256(join(bundle,'Info.plist')));if(build35Upgrade)assert.equal(sha256(join(installed,'Assets.car')),proof.catalogSHA256);proof.installedVerified=true;}
 async function verifyEnrolledRuntimeUpgrade(){
- assertInstalledHistorical('older');await flow('prepare');await flow('add-logs',{BATCHES:'4',EXPECTED_COUNT:'12'});await signIn();await flow('enable',{EXPECTED_COUNT:'12'});
+ assertInstalledHistorical('older');await flow('prepare',build35Upgrade?{REQUEST_PRELAUNCHED:'true'}:{});await flow('add-logs',{BATCHES:'4',EXPECTED_COUNT:'12'});await signIn();await flow('enable',{EXPECTED_COUNT:'12'});
  const enrolled=snapshot(),owner=enrolled.owner[0].account_id,cloudBefore=await assertCloud(enrolled.events);assert.equal(enrolled.pending,0);
  await transport('offline');await flow('add-logs',{BATCHES:'1',EXPECTED_COUNT:'15'});await until(()=>snapshot().pending===3,'Capture three original old-runtime pending mutations.');
  simctl('terminate',device,app);const queued=snapshot(),acceptedStart=wireAccepted.length,pageStart=wirePages.length;
@@ -420,7 +421,7 @@ async function verifyEnrolledRuntimeUpgrade(){
 }
 async function verifyBuild35SignedOutUpgrade(){
  assertInstalledHistorical('older');
- await flow('prepare');await flow('add-logs',{BATCHES:'4',EXPECTED_COUNT:'12'});await signIn();await flow('enable',{EXPECTED_COUNT:'12'});
+ await flow('prepare',{REQUEST_PRELAUNCHED:'true'});await flow('add-logs',{BATCHES:'4',EXPECTED_COUNT:'12'});await signIn();await flow('enable',{EXPECTED_COUNT:'12'});
  const signed=snapshot(),owner=signed.owner[0].account_id,oldSession=cookie;
  const cloudBefore=await assertCloud(signed.events);
  await flow('sign-out');assertNativeDetached(signed.tables,snapshot().tables);
@@ -690,7 +691,13 @@ try{
     adb('install','-r',resolve(host));
     console.log('PASS isolated Android HTTPS native build');
   }else{
-  if(upgrading){iosFixtureHost=await historicalBundle('older',bundleEnv);simctl('install',device,iosFixtureHost);assertInstalledHistorical('older');}
+  if(upgrading){
+   iosFixtureHost=await historicalBundle('older',bundleEnv);simctl('install',device,iosFixtureHost);assertInstalledHistorical('older');
+   if(build35Upgrade){
+    await run('xcrun',['simctl','launch',device,app],childEnv,process.cwd(),120000);
+    console.log('Verified direct launch on the fresh Simulator fixture.');
+   }
+  }
   else{
   markStartup('candidate-bundle-copy');
   const bundle=join(privateDir,'Puptime.app');cpSync(host,bundle,{recursive:true});iosFixtureHost=bundle;
