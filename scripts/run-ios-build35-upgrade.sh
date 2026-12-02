@@ -65,6 +65,45 @@ export PUPTIME_ACCOUNT_PORT=48821 PUPTIME_BUILD35_ARTIFACTS="$storeDir"
 stage=install-locked-dependencies
 npm ci --no-audit --no-fund >"$scratch/npm.log" 2>&1
 
+pod_failure_category() {
+  local log=$1
+  if grep -Eqi 'checksum mismatch|[Ss][Hh][Aa][0-9]* mismatch|certificate verify failed|SSL certificate problem' "$log"; then
+    printf 'integrity-or-trust'
+  elif grep -Eqi 'could not find compatible versions|unable to find a specification|lockfile would change|deployment mode' "$log"; then
+    printf 'dependency-resolution'
+  elif grep -Eqi 'could not resolve host|could not resolve hostname|failed to connect|unable to connect|operation timed out|connection timed out|connection reset by peer|TLS handshake timeout|HTTP([ /][0-9.]+)?[ :]+(408|429|500|502|503|504)|curl: \((6|7|18|28|52|55|56|92)\)' "$log"; then
+    printf 'dependency-download'
+  elif grep -Eqi 'invalid .Podfile|invalid .podspec' "$log"; then
+    printf 'native-configuration'
+  else
+    printf 'unclassified'
+  fi
+}
+
+install_pods() {
+  local attempt status category log
+  local args=(install --project-directory=ios)
+  stage=pods
+  for attempt in 1 2; do
+    log="$scratch/pods-$attempt.log"
+    if COCOAPODS_DISABLE_STATS=true pod "${args[@]}" >"$log" 2>&1; then
+      printf 'CocoaPods install completed on attempt %s.\n' "$attempt"
+      return
+    else
+      status=$?
+    fi
+    category=$(pod_failure_category "$log")
+    printf 'CocoaPods failure category %s, exit %s, attempt %s.\n' "$category" "$status" "$attempt"
+    if [[ "$category" != dependency-download || "$attempt" = 2 ]]; then
+      return "$status"
+    fi
+    # Keep partial downloads and any resolved lockfile. Changing dependency
+    # versions or refreshing spec indexes cannot fix a failed transfer.
+    if [[ -s ios/Podfile.lock ]]; then args+=(--deployment); fi
+    sleep 12
+  done
+}
+
 product="$scratch/derived/Build/Products/Release-iphonesimulator/Puptime.app"
 compile() {
   local build=$1 plist status category log
@@ -72,10 +111,7 @@ compile() {
   for plist in ios/Puptime/Info.plist ios/ExpoWidgetsTarget/Info.plist ios/PuptimeQuickLogNotification/Info.plist; do
     plutil -replace CFBundleVersion -string "$build" "$plist"
   done
-  if [[ "$build" = 34 ]]; then
-    stage=pods
-    pod install --project-directory=ios >"$scratch/pods.log" 2>&1
-  fi
+  if [[ "$build" = 34 ]]; then install_pods; fi
   stage="compile-$build"
   log="$scratch/xcode-$build.log"
   if xcodebuild -workspace ios/Puptime.xcworkspace -scheme Puptime \
