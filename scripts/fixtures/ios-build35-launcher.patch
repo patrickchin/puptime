@@ -1,0 +1,27 @@
+diff --git a/app.json b/app.json
+index abbd2af..8e116b6 100644
+--- a/app.json
++++ b/app.json
+@@ -8 +8 @@
+-    "icon": "./assets/puptime-icon.png",
++    "icon": "./assets/launcher-icon.png",
+diff --git a/scripts/build-brand-assets.mjs b/scripts/build-brand-assets.mjs
+index 5772103..f2b44f7 100644
+--- a/scripts/build-brand-assets.mjs
++++ b/scripts/build-brand-assets.mjs
+@@ -7,5 +7,7 @@ const monochromeIcon = 'assets/brand/adaptive-monochrome.svg';
+-// Cut out the light matte at the corners before downsampling the tab icon.
+-const faviconMask = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024"><rect width="1024" height="1024" rx="200"/></svg>');
+-const favicon = await sharp(appIcon).ensureAlpha()
+-  .composite([{ input: faviconMask, blend: 'dest-in' }])
+-  .png().toBuffer();
++// Cut out the pale matte before the browser and native launcher assets diverge.
++function removeCornerMatte(radius) {
++  const mask = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024"><rect width="1024" height="1024" rx="${radius}"/></svg>`);
++  return sharp(appIcon).ensureAlpha().composite([{ input: mask, blend: 'dest-in' }]).png().toBuffer();
++}
++
++const [favicon, launcherArtwork] = await Promise.all([removeCornerMatte(200), removeCornerMatte(220)]);
+@@ -16,0 +19,2 @@ await Promise.all([
++  // Native launchers apply their own mask to the full-bleed artwork.
++  sharp(launcherArtwork).flatten({ background: '#1B4B3B' }).png().toFile('assets/launcher-icon.png'),

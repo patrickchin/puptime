@@ -29,7 +29,7 @@ on:
       upgrade_stage:
         description: Original-runtime archive inspection or actual data-preserving replacement
         type: choice
-        options: [inspect, exercise]
+        options: [inspect, exercise, build-35]
         default: inspect
 
 jobs:
@@ -314,21 +314,24 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+        if: inputs.upgrade_stage != 'build-35'
       - name: Check the preservation guard
+        if: inputs.upgrade_stage != 'build-35'
         run: node scripts/verify-ios-runtime-upgrade.mjs --self-check
       - uses: actions/setup-java@v6
-        if: inputs.upgrade_stage == 'exercise'
+        if: inputs.upgrade_stage != 'inspect'
         with:
           distribution: temurin
           java-version: '17'
       - name: Install existing Maestro driver
-        if: inputs.upgrade_stage == 'exercise'
+        if: inputs.upgrade_stage != 'inspect'
         env:
           MAESTRO_VERSION: '2.11.0'
         run: |
           curl -fsSL 'https://get.maestro.mobile.dev' | bash
           echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
       - name: Inspect archives or exercise the original runtime replacement
+        if: inputs.upgrade_stage != 'build-35'
         env:
           GH_TOKEN: ${{ github.token }}
           UPGRADE_STAGE: ${{ inputs.upgrade_stage }}
@@ -340,8 +343,15 @@ jobs:
             exercise) node scripts/verify-ios-runtime-upgrade.mjs --replace-synthetic build/native-runtime-replacement ;;
             *) exit 2 ;;
           esac
+      - name: Exercise reconstructed Simulator builds 34 and 35
+        if: inputs.upgrade_stage == 'build-35'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MAESTRO_CLI_NO_ANALYTICS: '1'
+          MAESTRO_DRIVER_STARTUP_TIMEOUT: '300000'
+        run: bash scripts/run-ios-build35-upgrade.sh
       - name: Upload bounded runtime receipts (inspection is not an upgrade pass)
-        if: always()
+        if: always() && inputs.upgrade_stage != 'build-35'
         uses: actions/upload-artifact@v6
         with:
           name: native-runtime-${{ inputs.upgrade_stage }}-${{ github.run_id }}

@@ -1,0 +1,126 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+
+repository=patrickchin/puptime
+base=1680135d0f42e6c209e21beb33e2c085a5a5d364
+oldTree=01a505afe8d49e1e533f8f93af0afada97b4c93c
+newTree=93356c98304f3dc6615bd1d246e00d5b4aa58407
+driver=$(pwd -P)
+scriptDir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
+scratch=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/puptime-build35.XXXXXXXX")
+scratch=$(cd "$scratch" && pwd -P)
+stage=source-reconstruction
+device=
+cleanup() {
+  local status=$?
+  if [[ -n "$device" ]]; then
+    xcrun simctl shutdown "$device" >/dev/null 2>&1 || true
+    if ! xcrun simctl delete "$device" >/dev/null 2>&1; then
+      echo 'Task simulator cleanup failed.'
+      status=1
+    fi
+  fi
+  printf 'Stage %s, exit %s\n' "$stage" "$status"
+  exit "$status"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+# Reconstruct both full release trees using already-public Git objects. Each
+# altered blob and each completed tree must match the recorded release cut.
+index_blob() {
+  local blob=$1 path=$2 actual
+  if ! git cat-file -e "$blob^{blob}" 2>/dev/null; then
+    actual=$(gh api "repos/$repository/git/blobs/$blob" --jq .content | base64 -d | git hash-object -w --stdin)
+    test "$actual" = "$blob"
+  fi
+  git update-index --add --cacheinfo "100644,$blob,$path"
+}
+if ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+  git fetch --no-tags --depth=1 origin "$base" >"$scratch/source-fetch.log" 2>&1
+fi
+export GIT_INDEX_FILE="$scratch/source-index"
+git read-tree "$base"
+git apply --cached --unidiff-zero "$scriptDir/fixtures/ios-build35-launcher.patch"
+index_blob 5d345578dadd767cf767da48f9ab576ce3d3bcf7 assets/launcher-icon.png
+test "$(git write-tree)" = "$oldTree"
+index_blob d7de141df571774a532f43d350b9d054affefde7 assets/launcher-icon.png
+test "$(git write-tree)" = "$newTree"
+unset GIT_INDEX_FILE GH_TOKEN GITHUB_TOKEN
+test "$(git diff --name-only "$oldTree" "$newTree")" = assets/launcher-icon.png
+printf 'Exact source trees verified, 34 %s and 35 %s\n' "$oldTree" "$newTree"
+if [[ "${1:-}" = --inspect-trees ]]; then exit 0; fi
+test "${GITHUB_REPOSITORY:-}" = "$repository"
+
+storeDir="$scratch/artifacts"
+mkdir -p "$scratch/runtime" "$storeDir"/{34,35}
+git archive "$oldTree" | tar -xf - -C "$scratch/runtime"
+cd "$scratch/runtime"
+export CI=1 EXPO_NO_DOTENV=1 EXPO_NO_TELEMETRY=1
+export EXPO_PUBLIC_CLOUD_API_URL=https://127.0.0.1:48821
+export EXPO_PUBLIC_APP_POSTHOG_KEY='' EXPO_PUBLIC_POSTHOG_KEY=''
+export PUPTIME_ACCOUNT_PORT=48821 PUPTIME_BUILD35_ARTIFACTS="$storeDir"
+stage=install-locked-dependencies
+npm ci --no-audit --no-fund >"$scratch/npm.log" 2>&1
+
+product="$scratch/derived/Build/Products/Release-iphonesimulator/Puptime.app"
+compile() {
+  local build=$1 plist
+  stage="native-config-$build"
+  npx expo prebuild --platform ios --no-install >"$scratch/prebuild-$build.log" 2>&1
+  for plist in ios/Puptime/Info.plist ios/ExpoWidgetsTarget/Info.plist ios/PuptimeQuickLogNotification/Info.plist; do
+    plutil -replace CFBundleVersion -string "$build" "$plist"
+  done
+  if [[ "$build" = 34 ]]; then
+    stage=pods
+    pod install --project-directory=ios >"$scratch/pods.log" 2>&1
+  fi
+  stage="compile-$build"
+  xcodebuild -workspace ios/Puptime.xcworkspace -scheme Puptime \
+    -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+    -derivedDataPath "$scratch/derived" -jobs 2 -arch arm64 \
+    CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- build >"$scratch/xcode-$build.log" 2>&1
+  test "$(plutil -extract CFBundleVersion raw -o - "$product/Info.plist")" = "$build"
+  ditto "$product" "$storeDir/$build/Puptime.app"
+  codesign --verify --deep --strict "$storeDir/$build/Puptime.app" >>"$scratch/xcode-$build.log" 2>&1
+  printf 'Compiled Simulator %s and verified its signature.\n' "$build"
+}
+
+compile 34
+git -C "$driver" show "$newTree:assets/launcher-icon.png" > assets/launcher-icon.png
+test "$(git -C "$driver" hash-object assets/launcher-icon.png)" = d7de141df571774a532f43d350b9d054affefde7
+compile 35
+
+# Test the reconstructed app on isolated native storage and local HTTPS only.
+cp "$driver/scripts/verify-native-guest-account.mjs" "$driver/scripts/verify-ios-build35-inputs.mjs" scripts/
+runtime=$(xcrun simctl list runtimes -j | jq -er '[.runtimes[] | select(.isAvailable and (.identifier | contains("iOS-26")))][-1].identifier')
+failed=0
+for scenario in signed-in signed-out; do
+  stage="simulator-$scenario"
+  device=$(xcrun simctl create "Puptime Account Build 35 QA $scenario $GITHUB_RUN_ID" com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro "$runtime")
+  xcrun simctl boot "$device" >"$scratch/boot-$scenario.log" 2>&1
+  xcrun simctl bootstatus "$device" -b >>"$scratch/boot-$scenario.log" 2>&1
+  xcrun simctl install "$device" "$storeDir/34/Puptime.app" >>"$scratch/boot-$scenario.log" 2>&1
+  stage="case-$scenario"
+  output="$scratch/$scenario"
+  if PUPTIME_BUILD35_CASE="$scenario" node scripts/verify-ios-guest-account.mjs \
+      "$device" "$storeDir/34/Puptime.app" --replace-synthetic "$output" --simulator-build35-upgrade \
+      >"$scratch/case-$scenario.log" 2>&1; then
+    jq -e '.status == "passed" and .upgradeExecuted and ([.runtimes[].installedVerified] == [true,true])' \
+      "$output/verification.json" >/dev/null
+    printf '%s: synthetic iOS Simulator 34 to 35 passed.\n' "$scenario"
+  else
+    failed=1
+    printf '%s: synthetic iOS Simulator case failed.\n' "$scenario"
+    if [[ -f "$output/sdk-startup-stage.json" ]]; then
+      jq -c '{stage,status,failure}' "$output/sdk-startup-stage.json"
+    fi
+  fi
+  xcrun simctl shutdown "$device" >/dev/null 2>&1 || true
+  xcrun simctl delete "$device" >/dev/null 2>&1
+  device=
+done
+stage=complete
+exit "$failed"
