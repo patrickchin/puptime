@@ -395,21 +395,33 @@ async function historicalBundle(name,bundleEnv){
  return bundle;
 }
 function assertInstalledHistorical(name){const {bundle,proof}=runtimeBundles.get(name),installed=simctl('get_app_container',device,app,'app');assert.equal(sha256(join(installed,'main.jsbundle')),proof.controlledJavaScriptSHA256);assert.equal(sha256(join(installed,'Puptime')),proof.resignedExecutableSHA256);assert.equal(sha256(join(installed,'Info.plist')),sha256(join(bundle,'Info.plist')));if(build35Upgrade)assert.equal(sha256(join(installed,'Assets.car')),proof.catalogSHA256);proof.installedVerified=true;}
+function reportBuild35Phase(phase){
+ if(build35Upgrade)console.log('Build 35 assertion phase: '+phase);
+}
 async function verifyEnrolledRuntimeUpgrade(){
  assertInstalledHistorical('older');await flow('prepare',build35Upgrade?{REQUEST_PRELAUNCHED:'true'}:{});await flow('add-logs',{BATCHES:'4',EXPECTED_COUNT:'12'});await signIn();await flow('enable',{EXPECTED_COUNT:'12'});
  const enrolled=snapshot(),owner=enrolled.owner[0].account_id,cloudBefore=await assertCloud(enrolled.events);assert.equal(enrolled.pending,0);
  await transport('offline');await flow('add-logs',{BATCHES:'1',EXPECTED_COUNT:'15'});await until(()=>snapshot().pending===3,'Capture three original old-runtime pending mutations.');
  simctl('terminate',device,app);const queued=snapshot(),acceptedStart=wireAccepted.length,pageStart=wirePages.length;
  assert.equal((await remote({inspectBehindFault:true})).length,12);const identityBefore={...identityRequests},enrollBefore=requestCounts.enroll;
+ reportBuild35Phase('read-baseline-backups');
  const bundle=await historicalBundle('newer',{...childEnv,CI:'false',EXPO_PUBLIC_CLOUD_API_URL:front});
  const container=simctl('get_app_container',device,app,'data'),beforeFiles=build35Upgrade?readUpgradeBackups(container):null,installStarted=Date.now();
- simctl('install',device,bundle);assertInstalledHistorical('newer');assertNativeTransition(queued.tables,snapshot().tables);
+ reportBuild35Phase('replace-app');
+ simctl('install',device,bundle);
+ reportBuild35Phase('verify-installed-app');
+ assertInstalledHistorical('newer');
+ reportBuild35Phase('verify-tables-before-reopen');
+ assertNativeTransition(queued.tables,snapshot().tables);
  runtimePhase='newer';await flow('reopen-offline',{EXPECTED_COUNT:'15'});const reopened=snapshot();
  if(build35Upgrade){
+  reportBuild35Phase('verify-container-path');
   assert.equal(simctl('get_app_container',device,app,'data'),container);
+  reportBuild35Phase('verify-update-checkpoint');
   assertBuild35Checkpoint(queued.tables,reopened.tables,beforeFiles,readUpgradeBackups(container),installStarted);
  }else assertNativeTransition(queued.tables,reopened.tables);
  assert.deepEqual(identityRequests,identityBefore);assert.equal(requestCounts.enroll,enrollBefore);
+ reportBuild35Phase('resume-cloud-sync');
  await transport('online');await flow('resume-sync');const drained=drainReceipt(reopened,acceptedStart,pageStart);assert.deepEqual(drained.events,queued.events);assert.equal(drained.owner[0].account_id,owner);
  assert.ok(newerSdkCookie,'Observe the actual newer native SDK successful push cookie, not a retained inspector credential.');const identity=await inspectSession(newerSdkCookie);assert.equal(identity.status,200);assert.equal(identity.body.user.id,owner);
  const cloudAfter=await assertCloud(drained.events);for(const record of cloudBefore)assert.deepEqual(cloudAfter.find(value=>value.id===record.id),record);
@@ -429,17 +441,26 @@ async function verifyBuild35SignedOutUpgrade(){
  await flow('add-logs',{BATCHES:'1',EXPECTED_COUNT:'15'});
  await flow('reopen-guest',{EXPECTED_COUNT:'15',OFFLINE:'false'});
  simctl('terminate',device,app);
+ reportBuild35Phase('verify-signed-out-baseline');
  const before=snapshot(),container=simctl('get_app_container',device,app,'data');
  assert.equal(before.owner.length,0);assert.equal(before.pending,0);assert.equal(before.events.length,15);
+ reportBuild35Phase('read-baseline-backups');
  const beforeFiles=readUpgradeBackups(container),requestsBefore={...requestCounts},identitiesBefore={...identityRequests};
  const bundle=await historicalBundle('newer'),installStarted=Date.now();
- simctl('install',device,bundle);assertInstalledHistorical('newer');
+ reportBuild35Phase('replace-app');
+ simctl('install',device,bundle);
+ reportBuild35Phase('verify-installed-app');
+ assertInstalledHistorical('newer');
+ reportBuild35Phase('verify-container-path');
  assert.equal(simctl('get_app_container',device,app,'data'),container);
+ reportBuild35Phase('verify-tables-before-reopen');
  assertNativeTransition(before.tables,snapshot().tables);
  await flow('reopen-guest',{EXPECTED_COUNT:'15',OFFLINE:'false'});
+ reportBuild35Phase('verify-update-checkpoint');
  assertBuild35Checkpoint(before.tables,snapshot().tables,beforeFiles,readUpgradeBackups(container),installStarted);
  assert.deepEqual(requestCounts,requestsBefore);assert.deepEqual(identityRequests,identitiesBefore);
  assert.equal((await inspectSession(oldSession)).status,401);
+ reportBuild35Phase('reconnect-same-account');
  await signIn();await flow('enable',{EXPECTED_COUNT:'15'});
  const reconnected=snapshot();
  assert.deepEqual(reconnected.events,before.events);assert.deepEqual(reconnected.tables.local_revisions,before.tables.local_revisions);

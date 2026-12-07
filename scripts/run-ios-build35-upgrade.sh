@@ -192,7 +192,7 @@ for scenario in signed-in signed-out; do
   output="$scratch/$scenario"
   if PUPTIME_BUILD35_CASE="$scenario" node scripts/verify-ios-guest-account.mjs \
       "$device" "$storeDir/34/Puptime.app" --replace-synthetic "$output" --simulator-build35-upgrade \
-      2>&1 | tee "$scratch/case-$scenario.log" | awk '/^(PASS native account phase: [a-z-]+|Verified direct launch on the fresh Simulator fixture[.])$/ {print}'; then
+      2>&1 | tee "$scratch/case-$scenario.log" | awk '/^(PASS native account phase: [a-z-]+|Verified direct launch on the fresh Simulator fixture[.]|Build 35 assertion phase: (read-baseline-backups|replace-app|verify-installed-app|verify-tables-before-reopen|verify-container-path|verify-update-checkpoint|resume-cloud-sync|verify-signed-out-baseline|reconnect-same-account))$/ {print}'; then
     jq -e '.status == "passed" and .upgradeExecuted and ([.runtimes[].installedVerified] == [true,true])' \
       "$output/verification.json" >/dev/null
     printf '%s: synthetic iOS Simulator 34 to 35 passed.\n' "$scenario"
