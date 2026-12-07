@@ -7,6 +7,7 @@ import { Pressable } from '../components/TelemetryPressable';
 
 import type {SpotlightRect} from '../components/OnboardingSpotlight';
 import { QuickActions } from '../components/QuickActions';
+import { PetCareActions } from '../components/PetCareActions';
 import { ActivityIcon } from '../components/ActivityIcon';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { EventRow } from '../components/EventRow';
@@ -31,6 +32,7 @@ import {
 import { useLocalization } from '../localization-context';
 import { createEventEditor,eventEditValues,type EventEditValues } from '../event-editor';
 import { EventDeletedError } from '../storage-validation';
+import { isCareActivity } from '../care-activities';
 import { groupLogHistory } from '../log-history';
 import { spacing, surfaceTreatment, type Theme } from '../theme';
 
@@ -152,6 +154,7 @@ export function LogScreen({
   const [now, setNow] = useState(Date.now());
   const [focusNote, setFocusNote] = useState(false);
   const [loadedOlderDays, setLoadedOlderDays] = useState(olderDaysPerPage);
+  const [careOnly, setCareOnly] = useState(false);
   const [expandedDays, setExpandedDays] = useState<Record<string, boolean>>({});
   const draftRef = useRef<Draft | null>(null);
   const draftSaverRef=useRef<ReturnType<typeof createEventEditor>|null>(null);
@@ -293,9 +296,10 @@ export function LogScreen({
   const yesterdayKey = dateKey(yesterday);
   const currentYear = new Date(now).getFullYear();
   const { sections, hasMoreDays } = useMemo(() => {
-    const { days, hasMoreDays } = groupLogHistory(events, now, loadedOlderDays);
-    return { hasMoreDays, sections: days.map(({ key, data }) => {
-      const expanded = expandedDays[key] ?? (key === todayKey || key === yesterdayKey);
+    const { days, hasMoreDays } = groupLogHistory(careOnly ? events.filter(isCareActivity) : events, now, loadedOlderDays);
+    const visibleDays = careOnly ? days.filter(({ data }) => data.length > 0) : days;
+    return { hasMoreDays, sections: visibleDays.map(({ key, data }) => {
+      const expanded = expandedDays[key] ?? (careOnly || key === todayKey || key === yesterdayKey);
       return {
         key,
         title: sectionTitle(
@@ -312,7 +316,7 @@ export function LogScreen({
         data: expanded ? data : [],
       };
     }) };
-  }, [currentYear, expandedDays, events, loadedOlderDays, locale, now, t, todayKey, yesterdayKey]);
+  }, [careOnly, currentYear, expandedDays, events, loadedOlderDays, locale, now, t, todayKey, yesterdayKey]);
   const timedNap = draft?.event.type === 'nap' && draft.event.endedAt !== undefined;
   const activeValue = draft?.field === 'end' ? draft.endedAt ?? Date.now() : draft?.at ?? Date.now();
   const adjustmentField = t(timedNap ? (draft?.field === 'end' ? 'editor.end' : 'editor.start') : 'editor.time');
@@ -515,6 +519,7 @@ export function LogScreen({
               </View>
             </View>:null}
             {!readOnly?<QuickActions events={activity?projectedEvents:events} onLog={onLog} now={now} theme={theme} onLayout={onQuickActionsLayout} />:null}
+            {!readOnly ? <PetCareActions onLog={onLog} theme={theme} /> : null}
             {napAdjustment?<View testID="log.napAdjustment" style={{flexDirection:'row',alignItems:'center',gap:8}}>
               <Pressable accessibilityRole="button" testID="log.adjustNap" onPress={()=>startEditing(events.find(event=>event.id===napAdjustment.id)??napAdjustment,false,'end')} style={({pressed})=>({flex:1,minHeight:44,justifyContent:'center',paddingVertical:8,opacity:pressed?0.6:1})}>
                 <Text style={{color:theme.textMuted,fontSize:14,lineHeight:20}}>{t('log.napEndedAround',{time:dateKey(napAdjustment.endedAt!)===dateKey(now)?formatTime(napAdjustment.endedAt!):`${dateLabel(napAdjustment.endedAt!,locale)} ${formatTime(napAdjustment.endedAt!)}`})} <Text style={{color:theme.primary,fontWeight:'600'}}>{t('log.adjustNap')}</Text></Text>
@@ -525,6 +530,24 @@ export function LogScreen({
             </View>:null}
             <View style={styles.activityHeading}>
               <Text style={[styles.sectionTitle, { color: theme.text }]}>{t('log.activity')}</Text>
+              <Pressable
+                testID="history.filter.care"
+                accessibilityRole="button"
+                accessibilityState={{ selected: careOnly }}
+                onPress={() => setCareOnly((value) => !value)}
+                style={({ pressed }) => [
+                  styles.careFilter,
+                  {
+                    backgroundColor: careOnly || pressed ? theme.primarySoft : theme.surfaceRaised,
+                    borderColor: careOnly ? theme.primary : theme.border,
+                    borderRadius: theme.presentation.controlRadius,
+                    borderWidth: theme.presentation.borderWidth,
+                  },
+                ]}
+              >
+                <MaterialCommunityIcons accessible={false} name={careOnly ? 'check' : 'medical-bag'} size={17} color={theme.primary} />
+                <Text style={[styles.careFilterText, { color: theme.text }]}>{t('care.title')}</Text>
+              </Pressable>
             </View>
           </>
         }
@@ -537,7 +560,7 @@ export function LogScreen({
               accessibilityLabel={activity?t('activity.dayA11y',{day:section.title,count:section.count}):t('log.toggleDayA11y', { day: section.title, count: section.count })}
               onPress={() => setExpandedDays((current) => ({
                 ...current,
-                [section.key]: !(current[section.key] ?? (section.key === todayKey || section.key === yesterdayKey)),
+                [section.key]: !(current[section.key] ?? (careOnly || section.key === todayKey || section.key === yesterdayKey)),
               }))}
               style={({ pressed }) => [
                 styles.dayHeading,
@@ -583,6 +606,9 @@ export function LogScreen({
         )}
         ListFooterComponent={<>
           <ActivityLoadState loading={page.loading} error={page.error} onRetry={page.retry} theme={theme}/>
+          {careOnly && sections.length === 0 && !page.next && !page.loading && !page.error ? (
+            <Text style={[styles.emptyDay, { color: theme.textMuted }]}>{t('care.empty')}</Text>
+          ) : null}
           {!page.loading&&!page.error&&(hasMoreDays||!!activity&&page.next) ? (
           <Pressable
             testID="history.loadMore"
@@ -991,7 +1017,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   title: { fontSize: 27, lineHeight: 33, fontWeight: '800', letterSpacing: -0.5 },
-  activityHeading: { marginTop: spacing.xl, marginBottom: 12, flexDirection: 'row', alignItems: 'baseline' },
+  activityHeading: { marginTop: spacing.xl, marginBottom: 12, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  careFilter: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12 },
+  careFilterText: { fontSize: 13, fontWeight: '700' },
   sectionTitle: { flex: 1, fontSize: 21, fontWeight: '800' },
   dayCard: { marginBottom: spacing.sm },
   dayHeading: { minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 14 },

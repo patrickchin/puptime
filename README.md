@@ -35,7 +35,8 @@ The native app captures show current source with artificial example logs. The wi
 
 ### Features
 
-- Log pee, poop, and meals with one tap, haptic confirmation, and undo. Earlier logs of other activities remain in history.
+- Log pee, poop, and meals with one tap, haptic confirmation, and undo.
+- Log deworming, grooming, vaccinations, vet visits, medication, and flea and tick care from **Pet care**. Filter History to find these entries and edit their dates and notes.
 - Use a configured widget action to start and stop naps, then edit their start and end times.
 - Add typed or dictated notes and edit an activity, name, date, time, or note.
 - See today and yesterday together, expand earlier dates, and load more history as needed.
