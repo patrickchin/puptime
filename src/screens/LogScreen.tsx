@@ -7,6 +7,8 @@ import { Pressable } from '../components/TelemetryPressable';
 
 import type {SpotlightRect} from '../components/OnboardingSpotlight';
 import { QuickActions } from '../components/QuickActions';
+import { CareFollowUpFields } from '../components/CareFollowUpFields';
+import { careFollowUpKind, type CareFollowUp } from '../care-follow-ups';
 import { PetCareActions } from '../components/PetCareActions';
 import { ActivityIcon } from '../components/ActivityIcon';
 import { ConfirmDialog } from '../components/ConfirmDialog';
@@ -108,6 +110,8 @@ export function LogScreen({
   onEditorClosed,
   onLog,
   onSave,
+  careFollowUps,
+  onSaveCareFollowUp,
   onDelete,
   onOpenSettings,
   showHeader=true,
@@ -127,6 +131,8 @@ export function LogScreen({
   onEditorClosed?: () => void;
   onLog: (type: EventType, customLabel?: string) => Promise<void>;
   onSave: (event: PuppyEvent, changes: PuppyEventChanges) => Promise<void>;
+  careFollowUps?: ReadonlyMap<string, CareFollowUp>;
+  onSaveCareFollowUp?: (event: PuppyEvent, value: CareFollowUp | null) => Promise<boolean>;
   onDelete: (event: PuppyEvent) => Promise<void>;
   onOpenSettings: () => void;
   showHeader?:boolean;
@@ -589,6 +595,7 @@ export function LogScreen({
                 <EventRow
                   editable={!readOnly&&(canEditEvent?.(event)??true)}
                   event={event}
+                  nextDueDate={careFollowUps?.get(event.id)?.date}
                   now={isOpenNap(event) ? now : 0}
                   onEdit={startEditing}
                   onDelete={queueDelete}
@@ -807,6 +814,19 @@ export function LogScreen({
                   </View>
                 ) : null}
               </>
+            ) : null}
+
+            {draft && onSaveCareFollowUp && careFollowUpKind(draft) && careFollowUpKind(draft) === careFollowUpKind(draft.event)
+              && (!canEditEvent || canEditEvent(draft.event)) ? (
+              <CareFollowUpFields
+                key={draft.event.id}
+                value={careFollowUps?.get(draft.event.id)}
+                onSave={async (value) => {
+                  if (!await flushAutoSave()) throw new Error('Save this record before editing its due date.');
+                  return onSaveCareFollowUp(draft.event, value);
+                }}
+                theme={theme}
+              />
             ) : null}
 
             <View

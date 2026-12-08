@@ -16,6 +16,7 @@ import {ScreenTransition} from './src/components/Motion';
 import {MaterialCommunityIcons} from '@expo/vector-icons';
 import { ThemePicker } from './src/components/ThemePicker';
 import { Toast } from './src/components/Toast';
+import { careFollowUpKind, type CareFollowUp } from './src/care-follow-ups';
 import type { ActivityCustomizations } from './src/activity-customization';
 import { CsvImportError } from './src/export';
 import { pickEventsCsv } from './src/share-export';
@@ -71,6 +72,8 @@ import {
   POTTY_REMINDER_NOTIFICATION_KIND,
   CUSTOM_TIMED_REMINDER_NOTIFICATION_KIND,
   cancelCustomTimedRemindersIfDeliveryOff,
+  loadCareFollowUps,
+  saveCareFollowUp,
   ExactReminderAccessError,
   requestReminderPermission,
   syncPottyReminders,
@@ -145,6 +148,7 @@ export function PuptimeApp({conversationalOnboarding=false}:{conversationalOnboa
   const [activity,setActivity]=useState<ActivityQueries>();
   const [eventHistory,setEventHistory]=useState<EventHistoryData>();
   const [petId,setPetId]=useState<string>();
+  const [careFollowUps,setCareFollowUps]=useState<ReadonlyMap<string,CareFollowUp>>(() => new Map());
   const activityRef=useRef<ActivityQueries|undefined>(undefined);
   const [refreshToken,setRefreshToken]=useState(0);
   const [eventCount,setEventCount]=useState(0);
@@ -242,6 +246,13 @@ export function PuptimeApp({conversationalOnboarding=false}:{conversationalOnboa
     setQuietStatus(nextQuietStatus);
     setActivityCustomizations(current=>JSON.stringify(current)===JSON.stringify(nextActivityCustomizations)?current:nextActivityCustomizations);
     if(!careSession.isCurrent())return nextEvents;
+    if (nativeApp && data && nextPetId) {
+      await cancelCustomTimedRemindersIfDeliveryOff().catch(() => undefined);
+      const followUps = await loadCareFollowUps(data, nextPetId)
+        .catch(async () => new Map(Array.from(await data.careDueDates(), ([id,date]) => [id,{date,reminder:false}])))
+        .catch(() => undefined);
+      if (followUps && generation === refreshGeneration.current && careSession.isCurrent()) setCareFollowUps(followUps);
+    }
     // Exact access revocation cancels OS alarms but preserves Expo's request
     // store. Restore those requests before replacing current routine/potty plans.
     await refreshExactReminderScheduling().catch(() => undefined);
@@ -257,7 +268,7 @@ export function PuptimeApp({conversationalOnboarding=false}:{conversationalOnboa
         resolveLanguage(nextLanguagePreference),
       ).catch(() => undefined),
       updateHomeWidget(nextEvents,nextPetId).catch(() => undefined),
-      ...(nativeApp?[cancelCustomTimedRemindersIfDeliveryOff().catch(()=>undefined)]:[]),
+
     ]).then(syncQuietStatus).catch(() => undefined);
     return nextEvents;
   }, []);
@@ -383,8 +394,15 @@ export function PuptimeApp({conversationalOnboarding=false}:{conversationalOnboa
 
   const handleNotificationResponse = useCallback(async (response: Notifications.NotificationResponse) => {
     const data = response.notification.request.content.data;
-    if(nativeApp&&data?.kind===CUSTOM_TIMED_REMINDER_NOTIFICATION_KIND){
-      setNavigationHistory([]);setDrawerOpen(false);setHistoryVisible(false);setSettingsVisible(false);setTab('notifications');return;
+    if (nativeApp && data?.kind === CUSTOM_TIMED_REMINDER_NOTIFICATION_KIND) {
+      setNavigationHistory([]);setDrawerOpen(false);setHistoryVisible(false);setSettingsVisible(false);
+      if (!care && typeof data.careEventId === 'string' && data.petId === await defaultGetActivityPetId()) {
+        const event = await (await defaultGetActivityData())?.getEvent(data.careEventId);
+        if (event && careFollowUpKind(event)) {
+          setTab('log');setEditRequest({eventId:event.id});return;
+        }
+      }
+      setTab('notifications');return;
     }
     if (data?.kind === POTTY_REMINDER_NOTIFICATION_KIND || data?.kind === QUIET_STATUS_KIND) {
       setHistoryVisible(false);
@@ -437,7 +455,7 @@ export function PuptimeApp({conversationalOnboarding=false}:{conversationalOnboa
       eventId: event.id,
       focusNote: response.actionIdentifier === ADD_NOTE_ACTION && !response.userText?.trim(),
     });
-  }, [initialOnboardingCheck, refresh, refreshCommittedState]);
+  }, [care, initialOnboardingCheck, refresh, refreshCommittedState]);
 
   useEffect(() => {
     const initialResponse = Notifications.getLastNotificationResponse();
@@ -669,6 +687,19 @@ export function PuptimeApp({conversationalOnboarding=false}:{conversationalOnboa
     }
     return granted;
   };
+  const changeCareFollowUp = async (event: PuppyEvent, value: CareFollowUp | null): Promise<boolean> => {
+    if (!activity || !petId || !careSession.isCurrent() || care?.permission === 'view' || !canEditEvent(event)) {
+      throw new Error('This care record is unavailable.');
+    }
+    if (value?.reminder && !careFollowUps.get(event.id)?.reminder && !await requestNotifications(true)) return false;
+    try {
+      return await saveCareFollowUp(activity, petId, event.id, value,
+        translate(language, 'care.due.notification', { activity: displayPastLabel(event) }));
+    } finally {
+      await refreshCommittedState();
+    }
+  };
+
   const requestOnboardingNotifications = async () => {
     try { return await requestNotifications(true); }
     catch (error) {
@@ -687,7 +718,7 @@ export function PuptimeApp({conversationalOnboarding=false}:{conversationalOnboa
       syncPottyReminders(events,notificationPreferences,language),
       updateHomeWidget(events),
     ]);
-    await syncQuietStatus();
+    await refreshCommittedState();
   };
 
   const changeQuietStatus=async(enabled:boolean)=>{
@@ -779,7 +810,7 @@ export function PuptimeApp({conversationalOnboarding=false}:{conversationalOnboa
       notificationPermission={notificationPermission} notificationDelivery={notificationDelivery}
       quietStatusEnabled={quietStatusEnabled} onQuietStatusChange={nativeApp?changeQuietStatus:undefined}
       onRequestQuietStatusPermission={()=>requestNotifications(false,false)}
-      onTimedRemindersChange={syncQuietStatus}
+      onTimedRemindersChange={refreshCommittedState}
       routineReminderCount={schedule.filter(entry=>entry.reminder).length}
       onNotificationPreferencesChange={changeNotificationPreferences} onRequestNotificationPermission={requestNotifications}
       onNotificationDeliveryChange={changeNotificationDelivery} onOpenSystemSettings={()=>{void Linking.openSettings().catch(()=>undefined);}}
@@ -825,6 +856,8 @@ export function PuptimeApp({conversationalOnboarding=false}:{conversationalOnboa
         onEditRequestHandled={() => setEditRequest(null)}
         onLog={logEvent}
         onSave={saveEventDetails}
+        careFollowUps={careFollowUps}
+        onSaveCareFollowUp={nativeApp && activity && petId && care?.permission !== 'view' ? changeCareFollowUp : undefined}
         onDelete={deleteEvent}
         onOpenSettings={openSettings}
         theme={theme}
@@ -834,6 +867,7 @@ export function PuptimeApp({conversationalOnboarding=false}:{conversationalOnboa
     changeWidgetActions,
     cloud,
     canEditEvent,
+    careFollowUps,
     customActivities,
     activityCustomizations,
     editRequest,

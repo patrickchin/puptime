@@ -1,3 +1,4 @@
+import {careDueDatePrefix,careFollowUpKind,isCareDueDate} from '../care-follow-ups.ts';
 import {z} from 'zod';
 import {activityMonthDate,type MonthlyActivityStat} from '../analytics.ts';
 import {eventDataSchema,localIdSchema} from '../cloud/protocol.ts';
@@ -57,6 +58,30 @@ export function createActivityQueries(database:LocalDatabase,petId:string){
     }
     const open=await sql.getAllAsync<Row>("SELECT * FROM events WHERE pet_id=? AND type='nap' AND end_state=1 ORDER BY at DESC,id DESC",petId);
     const events=[...latest.values()],ids=new Set(events.map(event=>event.id));for(const row of open)if(!ids.has(row.id))events.push(materialize(row));return events;
+   });
+  },
+  async careDueDates():Promise<ReadonlyMap<string,string>> {
+   return database.read(async sql=>{
+    const rows=await sql.getAllAsync<{id:string;custom_label:string;date:string}>(`
+     SELECT e.id,e.custom_label,s.value AS date FROM pet_settings s
+     JOIN events e ON e.pet_id=s.pet_id AND e.id=substr(s.key,?)
+     WHERE s.pet_id=? AND s.key GLOB ? AND e.type='custom' AND e.estimated IS NOT 1
+    `,careDueDatePrefix.length+1,petId,careDueDatePrefix+'*');
+    return new Map(rows.filter(row=>isCareDueDate(row.date)&&careFollowUpKind({type:'custom',customLabel:row.custom_label}))
+      .map(row=>[row.id,row.date]));
+   });
+  },
+  async saveCareDueDate(id:string,date:string|null):Promise<void> {
+   localIdSchema.parse(id);
+   const key=careDueDatePrefix+id;
+   await database.write(async sql=>{
+    if(date===null){await sql.runAsync('DELETE FROM pet_settings WHERE pet_id=? AND key=?',petId,key);return;}
+    if(!isCareDueDate(date))throw new TypeError('Invalid care due date.');
+    const row=await sql.getFirstAsync<Row>('SELECT * FROM events WHERE pet_id=? AND id=?',petId,id);
+    if(!row)throw new Error('This care record is unavailable.');
+    const event=materialize(row);
+    if(event.estimated||!careFollowUpKind(event))throw new Error('This activity does not support a due date.');
+    await sql.runAsync('INSERT INTO pet_settings(pet_id,key,value) VALUES (?,?,?) ON CONFLICT(pet_id,key) DO UPDATE SET value=excluded.value',petId,key,date);
    });
   },
   async summary():Promise<{eventCount:number;earliestAt:number|null}>{

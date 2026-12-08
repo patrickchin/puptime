@@ -25,7 +25,7 @@ registerHooks({
  },
  load(url,context,next){
   if(url==='puptime-test:widget')return {format:'module',source:'const s=globalThis.__puptimeNotificationTest;export async function updateHomeWidget(events){if(s.nativeHold)await s.nativeHold();if(s.failure==="create")throw new Error("native reconciliation failed");s.nativeSnapshots.push(events);}',shortCircuit:true};
-  if(url==='puptime-test:care')return {format:'module',source:'const s=globalThis.__puptimeNotificationTest;export async function getCareAccess(){return {scope:"owner",expiresAt:s.expiresAt,canLog:!s.ended,ended:s.ended};}',shortCircuit:true};
+  if(url==='puptime-test:care')return {format:'module',source:'const s=globalThis.__puptimeNotificationTest;export async function getCareAccess(){return {scope:"owner",petId:"pet_test",expiresAt:s.expiresAt,canLog:!s.ended,ended:s.ended};}',shortCircuit:true};
   if(url==='puptime-test:platform')return {format:'module',source:'export const Platform=globalThis.__puptimeNotificationPlatform;',shortCircuit:true};
   if(url==='puptime-test:exact')return {format:'module',source:'export async function refreshExactReminderScheduling(){return globalThis.__puptimeNotificationTest.exactAllowed;}',shortCircuit:true};
   if(url==='puptime-test:delivery')return {format:'module',source:'const s=globalThis.__puptimeNotificationTest;export async function getNotificationDelivery(){return s.delivery;} export async function setNotificationDelivery(value){s.delivery=value;s.writes.push(value);}',shortCircuit:true};
@@ -328,4 +328,45 @@ test('iOS potty sync awaits the shared native snapshot scheduler instead of addi
  state.failure=null;state.delivery=false;
  assert.equal(await reminders.syncPottyReminders(events,DEFAULT_NOTIFICATION_PREFERENCES),false);
  assert.equal(state.nativeSnapshots.length,2,'Opt-out still publishes a snapshot to cancel native reminders');
+});
+
+test('care dates survive permission denial and reminders can be moved, removed, and pruned', async () => {
+  reset();
+  const petId = 'pet_test', eventId = 'evt_care';
+  const dates = new Map<string, string>();
+  const store = {
+    careDueDates: async () => new Map(dates),
+    saveCareDueDate: async (id: string, date: string | null) => {
+      if (date === null) dates.delete(id);
+      else dates.set(id, date);
+    },
+  };
+  const year = new Date().getFullYear() + 1;
+  const initial = { date: year + '-03-14', reminder: true };
+  const moved = { date: year + '-03-16', reminder: true };
+  const label = 'Due today · Vaccination';
+  assert.equal(await reminders.saveCareFollowUp(store, petId, eventId, initial, label), false);
+  assert.deepEqual((await reminders.loadCareFollowUps(store, petId)).get(eventId), { ...initial, reminder: false });
+
+  state.delivery = true;
+  assert.equal(await reminders.saveCareFollowUp(store, petId, eventId, initial, label), true);
+  const [first] = await reminders.listCustomTimedReminders(petId);
+  assert.equal(first.careEventId, eventId);
+  assert.equal(first.at, new Date(year, 2, 14, 9).getTime());
+  assert.equal(await reminders.saveCareFollowUp(store, petId, eventId, moved, label), true);
+  assert.deepEqual(await reminders.listCustomTimedReminders(petId), [{ ...first, at: new Date(year, 2, 16, 9).getTime() }]);
+
+  await reminders.saveCareFollowUp(store, petId, eventId, { ...moved, reminder: false }, label);
+  assert.deepEqual((await reminders.loadCareFollowUps(store, petId)).get(eventId), { ...moved, reminder: false });
+  await reminders.saveCareFollowUp(store, petId, eventId, moved, label);
+  await reminders.saveCareFollowUp(store, petId, eventId, null, label);
+  assert.equal((await reminders.loadCareFollowUps(store, petId)).size, 0);
+  assert.equal(state.scheduled.length, 0);
+
+  await reminders.saveCareFollowUp(store, petId, eventId, moved, label);
+  const unrelated = await reminders.createCustomTimedReminder({ petId, label: 'Unrelated', at: new Date(year, 2, 16, 10).getTime() });
+  dates.delete(eventId);
+  assert.equal((await reminders.loadCareFollowUps(store, petId)).size, 0);
+  assert.deepEqual(await reminders.listCustomTimedReminders(petId), [unrelated]);
+  await assert.rejects(reminders.saveCareFollowUp(store, 'other-pet', eventId, moved, label), /unavailable/);
 });
