@@ -1,3 +1,5 @@
+import { careReminderDate, isCareDueDate, type CareFollowUp } from './care-follow-ups';
+import type { ActivityQueries } from './activity-data';
 import {getCareAccess} from './care-access';
 import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
@@ -139,6 +141,7 @@ export async function requestReminderPermission(language: AppLanguage = 'en'): P
 
 
 const customTimedDataSchema = z.strictObject({
+  careEventId: localIdSchema.optional(),
   app: z.literal('com.patrickchin.puptime'),
   version: z.literal(1),
   kind: z.literal(CUSTOM_TIMED_REMINDER_NOTIFICATION_KIND),
@@ -146,7 +149,7 @@ const customTimedDataSchema = z.strictObject({
   label: z.string().trim().min(1).max(80).refine((value) => !/[\u0000-\u001f\u007f]/.test(value)),
   at: z.number().int().positive().max(8640000000000000),
 });
-export type CustomTimedReminder = { id: string; petId: string; label: string; at: number };
+export type CustomTimedReminder = { id: string; petId: string; label: string; at: number; careEventId?: string };
 export class CustomTimedReminderLimitError extends Error {
   constructor() { super('Remove a pending reminder before adding another.'); this.name = 'CustomTimedReminderLimitError'; }
 }
@@ -159,8 +162,8 @@ function customTimedReminder(request: Notifications.NotificationRequest): Custom
   if (!trigger || !('type' in trigger) || !['date', 'timeInterval', 'calendar'].includes(trigger.type) || ('repeats' in trigger && trigger.repeats === true)) return null;
   const parsed = customTimedDataSchema.safeParse(request.content?.data);
   if (!parsed.success || !localIdSchema.safeParse(request.identifier).success) return null;
-  const { petId, label, at } = parsed.data;
-  return { id: request.identifier, petId, label, at };
+  const { app, version, kind, ...data } = parsed.data;
+  return { id: request.identifier, ...data };
 }
 
 export async function listCustomTimedReminders(petId: string, now = Date.now()): Promise<CustomTimedReminder[]> {
@@ -176,21 +179,72 @@ export async function createCustomTimedReminder(input: { id?: string; petId: str
   localIdSchema.parse(id);
   const data = customTimedDataSchema.parse({ ...content, app: 'com.patrickchin.puptime', version: 1, kind: CUSTOM_TIMED_REMINDER_NOTIFICATION_KIND });
   if (data.at <= Date.now()) throw new RangeError('Choose a future reminder time.');
+  return updateReminders(async () => scheduleTimedReminder(id, data, (await Notifications.getAllScheduledNotificationsAsync()).length));
+}
+
+async function scheduleTimedReminder(
+  id: string,
+  data: z.infer<typeof customTimedDataSchema>,
+  otherScheduledCount: number,
+): Promise<CustomTimedReminder | null> {
+  const access = await getCareAccess();
+  if (access.ended || (data.careEventId && (!access.canLog || access.petId !== data.petId))
+    || (access.expiresAt !== null && data.at >= access.expiresAt)) {
+    throw new RangeError('Choose a reminder before your access ends.');
+  }
+  if (!await getNotificationDelivery() || !permissionAllowsNotifications(await Notifications.getPermissionsAsync())) return null;
+  if (Platform.OS === 'android' && !(await refreshExactReminderScheduling())) throw new ExactReminderAccessError();
+  // Keep headroom for potty reminders and routine replacement writes.
+  if (otherScheduledCount >= 60) throw new CustomTimedReminderLimitError();
+  if (data.at <= Date.now()) throw new RangeError('Choose a future reminder time.');
+  await ensureReminderChannel();
+  const scheduledId = await Notifications.scheduleNotificationAsync({
+    identifier: id,
+    content: { title: data.label, sound: 'default', data },
+    trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: data.at, channelId: ROUTINE_CHANNEL_ID },
+  });
+  const { app, version, kind, ...reminder } = data;
+  return { id: scheduledId, ...reminder };
+}
+
+type CareDateStore = Pick<ActivityQueries, 'careDueDates' | 'saveCareDueDate'>;
+
+export function loadCareFollowUps(store: CareDateStore, petId: string): Promise<ReadonlyMap<string, CareFollowUp>> {
   return updateReminders(async () => {
-    const access=await getCareAccess();
-    if(access.ended||access.expiresAt!==null&&data.at>=access.expiresAt)throw new RangeError('Choose a reminder before your access ends.');
-    if (!await getNotificationDelivery() || !permissionAllowsNotifications(await Notifications.getPermissionsAsync())) return null;
-    if (Platform.OS === 'android' && !(await refreshExactReminderScheduling())) throw new ExactReminderAccessError();
-    // Keep headroom for potty reminders and routine replacement writes.
-    if ((await Notifications.getAllScheduledNotificationsAsync()).length >= 60) throw new CustomTimedReminderLimitError();
-    if (data.at <= Date.now()) throw new RangeError('Choose a future reminder time.');
-    await ensureReminderChannel();
-    const scheduledId = await Notifications.scheduleNotificationAsync({
-      identifier: id,
-      content: { title: data.label, sound: 'default', data },
-      trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: data.at, channelId: ROUTINE_CHANNEL_ID },
+    const dates = await store.careDueDates();
+    const followUps = new Map(Array.from(dates, ([id, date]) => [id, { date, reminder: false }]));
+    for (const request of await Notifications.getAllScheduledNotificationsAsync()) {
+      const reminder = customTimedReminder(request);
+      if (!reminder?.careEventId || reminder.petId !== petId) continue;
+      const followUp = followUps.get(reminder.careEventId);
+      if (!followUp) {
+        await Notifications.cancelScheduledNotificationAsync(reminder.id);
+      } else if (reminder.at > Date.now()) {
+        followUp.reminder = true;
+      }
+    }
+    return followUps;
+  });
+}
+
+export function saveCareFollowUp(
+  store: CareDateStore, petId: string, eventId: string, followUp: CareFollowUp | null, label: string,
+): Promise<boolean> {
+  return updateReminders(async () => {
+    const access = await getCareAccess();
+    if (!access.canLog || access.petId !== petId) throw new Error('This care record is unavailable.');
+    if (followUp && !isCareDueDate(followUp.date)) throw new TypeError('Invalid care due date.');
+    const scheduled = await Notifications.getAllScheduledNotificationsAsync();
+    const current = scheduled.map(customTimedReminder).find((item) => item?.petId === petId && item.careEventId === eventId);
+    const at = followUp?.reminder ? careReminderDate(followUp.date).getTime() : 0;
+    if (current && current.at !== at) await Notifications.cancelScheduledNotificationAsync(current.id);
+    await store.saveCareDueDate(eventId, followUp?.date ?? null);
+    if (!at || current?.at === at) return true;
+    const data = customTimedDataSchema.parse({
+      petId, careEventId: eventId, label, at,
+      app: 'com.patrickchin.puptime', version: 1, kind: CUSTOM_TIMED_REMINDER_NOTIFICATION_KIND,
     });
-    return { id: scheduledId, petId: data.petId, label: data.label, at: data.at };
+    return !!await scheduleTimedReminder(current?.id ?? entityId('rem'), data, scheduled.length - Number(!!current));
   });
 }
 

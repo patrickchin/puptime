@@ -37,6 +37,7 @@ The native app captures show current source with artificial example logs. The wi
 
 - Log pee, poop, and meals with one tap, haptic confirmation, and undo.
 - Log deworming, grooming, vaccinations, vet visits, medication, and flea and tick care from **Pet care**. Filter History to find these entries and edit their dates and notes.
+- Add a next due date to deworming, grooming, or vaccination records and optionally get a reminder at 9 a.m. local time. Due dates and reminders stay on the device where you set them.
 - Use a configured widget action to start and stop naps, then edit their start and end times.
 - Add typed or dictated notes and edit an activity, name, date, time, or note.
 - See today and yesterday together, expand earlier dates, and load more history as needed.

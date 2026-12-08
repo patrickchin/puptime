@@ -1,3 +1,4 @@
+import {careDueDatePrefix,careFollowUpKind} from '../care-follow-ups.ts';
 import { z } from 'zod';
 import { normalizeActivityCustomizations } from '../activity-customization.ts';
 import { recordDataSchema,localIdSchema, type RecordKind } from '../cloud/protocol.ts';
@@ -114,6 +115,7 @@ export async function applyLocalRecords(sql:SqlExecutor,petId:string,records:Loc
   for (const record of deleted) {
     if (record.kind==='event'||record.kind==='routine') {
       await sql.runAsync(`DELETE FROM ${record.kind==='event'?'events':'routines'} WHERE pet_id=? AND id=?`,petId,record.localId);
+      if(record.kind==='event')await sql.runAsync('DELETE FROM pet_settings WHERE pet_id=? AND key=?',petId,careDueDatePrefix+record.localId);
     } else if (record.kind==='customActivity') {
       labels=labels.filter(label=>customActivityKey(label)!==record.localId);removed=[...new Set([...removed,record.localId])];changedLabels=true;
     } else if (record.kind==='customization') {delete customizations[record.localId as keyof typeof customizations];changedCustomizations=true;}
@@ -125,6 +127,11 @@ export async function applyLocalRecords(sql:SqlExecutor,petId:string,records:Loc
     if (record.kind==='event') {
       const [value]=parseEvents([{...record.data,id:record.localId}]);
       await sql.runAsync(upsertEventSql,petId,value.id,...eventSqlValues(value));
+      const priorKind=previous?.type==='custom'&&typeof previous.customLabel==='string'
+        ?careFollowUpKind({type:'custom',customLabel:previous.customLabel}):undefined;
+      if(priorKind&&priorKind!==careFollowUpKind(value)) {
+        await sql.runAsync('DELETE FROM pet_settings WHERE pet_id=? AND key=?',petId,careDueDatePrefix+value.id);
+      }
     } else if (record.kind==='routine') {
       const [value]=parseSchedule([{...record.data,id:record.localId}]);
       await sql.runAsync(upsertRoutineSql,petId,value.id,...routineSqlValues(value));

@@ -144,3 +144,29 @@ test('bounded query work is measured separately from explicit full export at 1k,
   t.diagnostic(JSON.stringify({size,results:[page,window,edit,latest,monthly,exported],scope:'desktop real SQLite; event-query result rows only, not iOS latency'}));
  }
 });
+
+test('care due dates follow the owning pet and are cleared when records change category or are deleted', async t => {
+  const {database,repository,activity}=await setup(t);
+  const care:PuppyEvent={...event('evt_care',100),type:'custom',customLabel:'疫苗接种'};
+  await repository.appendEvents([care,event('evt_other',200)]);
+  await database.write(sql=>sql.runAsync("INSERT INTO puppies(id,name) VALUES ('pet-2','Other puppy')"));
+  const other=queries.createActivityQueries(database,'pet-2');
+  await createLocalRepository(database,'pet-2').appendEvents([care]);
+  await assert.rejects(activity.saveCareDueDate('evt_other','2030-02-03'),/does not support/);
+  await assert.rejects(activity.saveCareDueDate(care.id,'2030-02-29'),/Invalid/);
+  await activity.saveCareDueDate(care.id,'2030-02-03');
+  await other.saveCareDueDate(care.id,'2030-02-04');
+
+  const before=await activity.getEvent(care.id);
+  assert.deepEqual(await activity.careDueDates(),new Map([[care.id,'2030-02-03']]));
+  assert.equal(await activity.getEvent(care.id),before);
+  await repository.updateEvent(care.id,{customLabel:'Grooming'});
+  await repository.updateEvent(care.id,{customLabel:care.customLabel});
+  assert.equal((await activity.careDueDates()).size,0);
+  assert.deepEqual(await other.careDueDates(),new Map([[care.id,'2030-02-04']]));
+
+  await activity.saveCareDueDate(care.id,'2030-02-05');
+  await database.write(sql=>applyLocalRecords(sql,'pet-1',[],[{kind:'event',localId:care.id}]));
+  await repository.appendEvents([care]);
+  assert.equal((await activity.careDueDates()).size,0);
+});

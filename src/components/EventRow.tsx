@@ -9,12 +9,14 @@ import {
   isOpenNap,
   type PuppyEvent,
 } from '../domain';
+import { careReminderDate } from '../care-follow-ups';
 import { ActivityIcon } from './ActivityIcon';
 import { useLocalization } from '../localization-context';
 import { type Theme } from '../theme';
 
 export const EventRow = memo(function EventRow({
   event,editable=true,
+  nextDueDate,
   onEdit,
   onDelete,
   now,
@@ -22,13 +24,14 @@ export const EventRow = memo(function EventRow({
   theme,
 }: {
   editable?:boolean;event: PuppyEvent;
+  nextDueDate?: string;
   onEdit: (event: PuppyEvent) => void;
   onDelete: (event: PuppyEvent) => void;
   now: number;
   showDivider: boolean;
   theme: Theme;
 }) {
-  const { activityColors, eventPastLabel, t } = useLocalization();
+  const { activityColors, eventPastLabel, locale, t } = useLocalization();
   const colors = activityColors(theme, event);
   const note = event.note?.trim();
   const timedNap = event.type === 'nap' && event.endedAt !== undefined;
@@ -62,6 +65,11 @@ export const EventRow = memo(function EventRow({
           </Text>
         ) : null}
         <Text numberOfLines={1} style={[styles.source, { color: theme.textMuted }]}>{timeSummary}</Text>
+        {nextDueDate ? (
+          <Text testID="event.care.nextDue" style={[styles.source, { color: theme.primary }]}>
+            {t('care.due.summary', { date: new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'short', day: 'numeric' }).format(careReminderDate(nextDueDate)) })}
+          </Text>
+        ) : null}
         {note ? (
           <View style={styles.noteRow}>
             <MaterialCommunityIcons name="note-text-outline" size={14} color={theme.primary} />

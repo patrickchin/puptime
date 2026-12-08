@@ -1,3 +1,4 @@
+import {careDueDatePrefix,careFollowUpKind} from '../care-follow-ups.ts';
 import {createNapEvent,isOpenNap,resolveNapState,inferNapEnds,NapConflictError,type EventWriteOptions, type PuppyEvent, type PuppyEventChanges, type ScheduleEntry } from '../domain.ts';
 import { parseEvents, parseSchedule, EventDeletedError, EventsImportError, EventsStorageError } from '../storage-validation.ts';
 import type { LocalDatabase, SqlExecutor } from './database.ts';
@@ -17,6 +18,9 @@ export async function writeEventRecord(sql:SqlExecutor,petId:string,before:Puppy
   if (!changes.length) return [];
   if (after) await sql.runAsync(upsertEventSql,petId,after.id,...eventSqlValues(after));
   else await sql.runAsync('DELETE FROM events WHERE pet_id=? AND id=?',petId,before!.id);
+  if(before&&careFollowUpKind(before)&&careFollowUpKind(before)!==(after&&careFollowUpKind(after))) {
+    await sql.runAsync('DELETE FROM pet_settings WHERE pet_id=? AND key=?',petId,careDueDatePrefix+before.id);
+  }
   return changes;
 }
 // Shared by CSV imports and recovery, inside the caller's transaction.
