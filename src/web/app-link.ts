@@ -1,8 +1,10 @@
 import { inviteTokenPattern, shareIdPattern } from '../share-link-format.ts';
 
+export const nativeHomeLink = 'puptime://home';
+
 export function nativeCareLink(href: string): string | null {
  const url = new URL(href), id = url.searchParams.get('invite'), token = url.hash.slice(1);
- if (!id) return token ? null : 'puptime://';
+ if (!id) return token ? null : nativeHomeLink;
  if (!shareIdPattern.test(id) || (token && !inviteTokenPattern.test(token))) return null;
  return `puptime://care?invite=${id}${token ? '#' + token : ''}`;
 }

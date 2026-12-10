@@ -36,7 +36,7 @@ export function createAuth(env: Cloudflare.Env, options: { disableEmailSignUp?: 
   const providers = configuredProviders(env);
   return betterAuth({
     appName: 'Puptime', baseURL, secret, database: env.AUTH_DB,
-    trustedOrigins: [base.origin, ...(env.WEB_ORIGINS ?? '').split(',').filter(Boolean), 'puptime://*', ...(providers.apple ? ['https://appleid.apple.com'] : [])],
+    trustedOrigins: [base.origin, ...(env.WEB_ORIGINS ?? '').split(',').filter(Boolean), 'puptime://*', 'org.puptime://account', ...(providers.apple ? ['https://appleid.apple.com'] : [])],
     emailAndPassword: { enabled: false },
     account: { accountLinking: { enabled: true, disableImplicitLinking: true } },
     user: { deleteUser: { enabled: true, beforeDelete: async (user) => { const outcome = await retireCloudAccount(env, user); options.onAccountRetired?.(outcome); } } },

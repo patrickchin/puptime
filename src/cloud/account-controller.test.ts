@@ -118,6 +118,9 @@ test('identity adapter uses official explicit linking and normalizes only safe a
  const identity=controllerModule.createIdentityAdapter(sdk);
  await identity.signInSocial('google');await identity.linkSocial('apple');
  assert.deepEqual(calls,[{provider:'google',callbackURL:'puptime://account',errorCallbackURL:'puptime://account'},{provider:'apple',callbackURL:'puptime://account',errorCallbackURL:'puptime://account'}]);
+ const playIdentity=controllerModule.createIdentityAdapter(sdk,{callbackURL:'org.puptime://account'});
+ await playIdentity.signInSocial('google');await playIdentity.linkSocial('google');
+ assert.deepEqual(calls.slice(2),Array.from({length:2},()=>({provider:'google',callbackURL:'org.puptime://account',errorCallbackURL:'org.puptime://account'})));
  assert.deepEqual(await identity.listAccounts(),{data:[{userId:'owner',providerId:'google'}],error:null});
  sdk.listAccounts=async()=>({data:[{providerId:'google'}],error:null});
  assert.deepEqual(await identity.listAccounts(),{data:null,error:{status:502,code:'INVALID_RESPONSE'}});

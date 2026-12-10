@@ -1,3 +1,4 @@
+import { applicationId } from 'expo-application';
 import { expoClient } from '@better-auth/expo/client';
 import { createAuthClient } from 'better-auth/react';
 import { emailOTPClient } from 'better-auth/client/plugins';
@@ -37,6 +38,8 @@ export function createNativeCloudClient(care?:{id:string;accountId:string}) {
     signIn:nonce=>AppleAuthentication.signInAsync({nonce,requestedScopes:[AppleAuthentication.AppleAuthenticationScope.FULL_NAME,AppleAuthentication.AppleAuthenticationScope.EMAIL]}),
   }):undefined;
   const googleIdToken=Platform.OS==='ios'?createGoogleIdTokenRequest(GoogleSignin):undefined;
+  // Keep the SDK request origin stable while routing the browser back to the Play app.
+  const callbackURL=Platform.OS==='android'&&applicationId==='org.puptime'?'org.puptime://account':undefined;
   const nativeSignOut=Platform.OS==='ios'?async()=>{await GoogleSignin.signOut();if(GoogleSignin.hasPreviousSignIn())throw new Error('Google sign-out did not complete.');}:undefined;
-  return {identity:createIdentityAdapter(auth,{appleIdToken,googleIdToken,nativeSignOut}),api,deletion:createAccountDeletionApi((url,options)=>auth.$fetch<unknown>(url,options),origin),origin,sharing:createSharingApi(origin,(url,options)=>auth.$fetch<unknown>(url,options)),photoTransfer:createPhotoTransfer((url,options)=>auth.$fetch<unknown>(url,{...options,headers:{...options.headers,...scopedHeaders}}),origin,15000,recordCloudDiagnostic),exportCloud:createNativeCloudExport(createCloudExportRequest((url,options)=>auth.$fetch<unknown>(url,options),origin)),openChanges:createChangeOpener({origin,getCookie:async()=>auth.getCookie(),createSocket:(url,options)=>new NativeSocket(url,[],options)})};
+  return {identity:createIdentityAdapter(auth,{appleIdToken,googleIdToken,nativeSignOut,callbackURL}),api,deletion:createAccountDeletionApi((url,options)=>auth.$fetch<unknown>(url,options),origin),origin,sharing:createSharingApi(origin,(url,options)=>auth.$fetch<unknown>(url,options)),photoTransfer:createPhotoTransfer((url,options)=>auth.$fetch<unknown>(url,{...options,headers:{...options.headers,...scopedHeaders}}),origin,15000,recordCloudDiagnostic),exportCloud:createNativeCloudExport(createCloudExportRequest((url,options)=>auth.$fetch<unknown>(url,options),origin)),openChanges:createChangeOpener({origin,getCookie:async()=>auth.getCookie(),createSocket:(url,options)=>new NativeSocket(url,[],options)})};
 }
