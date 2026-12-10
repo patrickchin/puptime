@@ -1,0 +1,67 @@
+diff --git a/.maestro/account-preservation/add-logs.yaml b/.maestro/account-preservation/add-logs.yaml
+index 77f8d91..e4a3559 100644
+--- a/.maestro/account-preservation/add-logs.yaml
++++ b/.maestro/account-preservation/add-logs.yaml
+@@ -14,7 +14,15 @@ name: Account preservation add-logs
+-- tapOn:
+-    id: account.back
+-    retryTapIfNoChange: true
+-- extendedWaitUntil:
+-    notVisible:
+-      id: screen.account
+-    timeout: 30000
++- retry:
++    maxRetries: 1
++    commands:
++      - runFlow:
++          when:
++            visible:
++              id: screen.account
++          commands:
++            - tapOn:
++                id: account.back
++                retryTapIfNoChange: true
++      - extendedWaitUntil:
++          notVisible:
++            id: screen.account
++          timeout: 30000
+diff --git a/.maestro/account-preservation/prepare.yaml b/.maestro/account-preservation/prepare.yaml
+index 9b01419..af13f7a 100644
+--- a/.maestro/account-preservation/prepare.yaml
++++ b/.maestro/account-preservation/prepare.yaml
+@@ -4,4 +4,8 @@ name: Account preservation prepare
+-- launchApp:
+-    clearState: true
+-    permissions:
+-      notifications: deny
++- runFlow:
++    when:
++      true: ${typeof REQUEST_PRELAUNCHED === 'undefined' || REQUEST_PRELAUNCHED !== 'true'}
++    commands:
++      - launchApp:
++          clearState: true
++          permissions:
++            notifications: deny
+diff --git a/.maestro/account-preservation/request.yaml b/.maestro/account-preservation/request.yaml
+index 29977db..d57a3dc 100644
+--- a/.maestro/account-preservation/request.yaml
++++ b/.maestro/account-preservation/request.yaml
+@@ -20,5 +20,13 @@ name: Account preservation request
+-- tapOn:
+-    id: account.email.input
+-    retryTapIfNoChange: true
+-- eraseText: 80
+-- inputText: ${TEST_EMAIL}
++- retry:
++    maxRetries: 1
++    commands:
++      - tapOn:
++          id: account.email.input
++          enabled: true
++          retryTapIfNoChange: true
++      - waitForAnimationToEnd
++      - eraseText: 80
++      - inputText: ${TEST_EMAIL}
++      - assertVisible:
++          id: account.email.input
++          text: \A\Q${TEST_EMAIL}\E\z
