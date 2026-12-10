@@ -1,7 +1,8 @@
 // Source-derived Simulator inputs only. The hosted preparation verifies both exact Git trees.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { closeSync, constants, existsSync, fstatSync, openSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { eventDataFromSql } from '../src/record-sql.ts';
 import { assertNativeTransition } from './native-account-evidence.mjs';
@@ -48,6 +49,25 @@ export function readUpgradeBackups(dataDirectory) {
     assert.match(name, /^bkp_[a-f0-9]{32}\.json$/);
     return [name, readFileSync(join(directory, name), 'utf8')];
   }));
+}
+
+const markerPath = dataDirectory => join(dataDirectory, 'Documents', 'puptime-build35-fixture-marker');
+
+export function writeBuild35ContainerMarker(dataDirectory) {
+  const marker = randomBytes(32);
+  writeFileSync(markerPath(dataDirectory), marker, { flag: 'wx', mode: 0o600 });
+  return marker;
+}
+
+export function assertBuild35ContainerMarker(dataDirectory, marker) {
+  const file = openSync(markerPath(dataDirectory), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    const info = fstatSync(file);
+    assert.ok(info.isFile() && info.size === marker.length, 'Require a valid pre-upgrade container marker.');
+    assert.ok(readFileSync(file).equals(marker), 'Require the original pre-upgrade container marker.');
+  } finally {
+    closeSync(file);
+  }
 }
 
 export function assertBuild35Checkpoint(before, after, beforeFiles, afterFiles, installStarted) {
