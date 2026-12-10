@@ -15,6 +15,14 @@
       "env": {
         "EXPO_PUBLIC_CLOUD_API_URL": "https://puptime.pages.dev"
       }
+    },
+    "play-closed": {
+      "extends": "production",
+      "environment": "production",
+      "env": {
+        "PUPTIME_PLAY_BUILD": "1",
+        "EXPO_PUBLIC_CLOUD_API_URL": "https://puptime.pages.dev"
+      }
     }
   },
   "submit": {

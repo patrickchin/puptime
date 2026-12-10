@@ -3,10 +3,10 @@ import { downloadPath } from './site-chrome';
 import { useEffect, useRef, useState } from 'react';
 import Head from 'expo-router/head';
 import { SiteFooter, SiteHeader } from './SiteChrome';
-import { handoffDevice, nativeCareLink, type HandoffDevice } from './app-link';
+import { handoffDevice, nativeCareLink, nativeHomeLink, type HandoffDevice } from './app-link';
 
 export function AppHandoffPage({ invitation=false }: { invitation?:boolean }) {
- const [href,setHref]=useState<string|null>(invitation?null:'puptime://');
+ const [href,setHref]=useState<string|null>(invitation?null:nativeHomeLink);
  const [ready,setReady]=useState(!invitation);
  useEffect(()=>{if(invitation){setHref(nativeCareLink(window.location.href));setReady(true);}},[invitation]);
  const [device,setDevice]=useState<HandoffDevice|null>(null);

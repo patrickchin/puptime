@@ -77,6 +77,21 @@ test('browser OAuth uses the canonical origin, configured client and standard mi
   }
 });
 
+test('Android Play Google sign-in accepts the account handoff and rejects other hosts', async () => {
+  const auth = createAuth(socialSettings);
+  for (const [callbackURL, status] of [['org.puptime://account', 200], ['org.puptime://other', 403]] as const) {
+    const response = await auth.handler(new Request('https://puptime.test/api/auth/sign-in/social', {
+      method: 'POST', headers: { 'expo-origin': 'puptime://', 'content-type': 'application/json', 'cf-connecting-ip': socialClientIP() },
+      body: JSON.stringify({ provider: 'google', callbackURL, errorCallbackURL: callbackURL, disableRedirect: true }),
+    }));
+    expect(response.status).toBe(status);
+    if (status === 200) {
+      const { url } = await response.json() as { url: string };
+      expect(new URL(url).searchParams.get('redirect_uri')).toBe('https://puptime.test/api/auth/callback/google');
+    }
+  }
+});
+
 test('Apple default verification accepts only the configured Service ID/native bundle and rejects invalid nonce, claims and signature', async () => {
   const auth = createAuth(socialSettings);
   const { privateKey, publicKey } = await generateKeyPair('RS256', { extractable: true });

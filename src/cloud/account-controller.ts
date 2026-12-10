@@ -19,10 +19,10 @@ type IdentityListOutcome=IdentityOutcome&{data:LinkedIdentity[]|null;retryAfterM
 export type IdentityAdapter={requestEmail:(email:string)=>Promise<IdentityOutcome>;verifyEmail:(email:string,code:string)=>Promise<IdentityOutcome>;signInSocial:(provider:SocialProvider)=>Promise<IdentityOutcome>;linkSocial:(provider:SocialProvider)=>Promise<IdentityOutcome>;listAccounts:()=>Promise<IdentityListOutcome>;signOut:()=>Promise<IdentityOutcome>;hasCredentials:()=>Promise<boolean>};
 type SocialInput={provider:SocialProvider;callbackURL:string;errorCallbackURL:string;idToken?:AppleIdToken|GoogleIdToken};
 type SdkIdentityClient={emailOtp:{sendVerificationOtp:(input:{email:string;type:'sign-in'})=>Promise<IdentityOutcome>};signIn:{emailOtp:(input:{email:string;otp:string})=>Promise<IdentityOutcome>;social:(input:SocialInput)=>Promise<IdentityOutcome>};linkSocial:(input:SocialInput)=>Promise<IdentityOutcome>;listAccounts:(options?:{fetchOptions:{onResponse:(context:{response:Response})=>void}})=>Promise<IdentityOutcome&{data?:unknown}>;signOut:()=>Promise<IdentityOutcome>;getCookie:()=>Promise<string>};
-export function createIdentityAdapter(auth:SdkIdentityClient,{appleIdToken,googleIdToken,nativeSignOut}:{appleIdToken?:()=>Promise<AppleIdToken|null>;googleIdToken?:()=>Promise<GoogleIdToken|null>;nativeSignOut?:()=>Promise<void>}={}):IdentityAdapter {
+export function createIdentityAdapter(auth:SdkIdentityClient,{appleIdToken,googleIdToken,nativeSignOut,callbackURL='puptime://account'}:{appleIdToken?:()=>Promise<AppleIdToken|null>;googleIdToken?:()=>Promise<GoogleIdToken|null>;nativeSignOut?:()=>Promise<void>;callbackURL?:string}={}):IdentityAdapter {
   const result=(value:IdentityOutcome):IdentityOutcome=>({error:value.error?{status:value.error.status,code:value.error.code}:null});
   async function social(provider:SocialProvider,link:boolean):Promise<IdentityOutcome> {
-    const input:SocialInput={provider,callbackURL:'puptime://account',errorCallbackURL:'puptime://account'};
+    const input:SocialInput={provider,callbackURL,errorCallbackURL:callbackURL};
     const requestIdToken=provider==='apple'?appleIdToken:googleIdToken;
     if(requestIdToken){
       let credential:AppleIdToken|GoogleIdToken|null;
