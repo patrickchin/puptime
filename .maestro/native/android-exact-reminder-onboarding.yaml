@@ -29,6 +29,7 @@ name: Android onboarding requires precise timing before reminders are ready
 - tapOn: Open settings
 - tapOn: Allow setting alarms and reminders
 - back
+- runFlow: ../helpers/conversational/skip-sharing.yaml
 - assertVisible:
     id: preview.ready
 - assertVisible: You can change reminders in Notifications.
