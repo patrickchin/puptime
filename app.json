@@ -46,6 +46,14 @@
       "output": "static"
     },
     "plugins": [
+      [
+        "expo-build-properties",
+        {
+          "ios": {
+            "enableSceneSupport": true
+          }
+        }
+      ],
       "./plugins/withIosAppGroupPrivacy",
       "./plugins/withAndroidQuickLogNotification",
       "./plugins/withQuickLogNotification",
