@@ -15,13 +15,18 @@ type Asset = string | { uri: string };
 const webImage = (...sources: [number, Asset][]) => ({ src: assetUrl(sources[sources.length - 1][1]), srcSet: sources.map(([width, asset]) => `${assetUrl(asset)} ${width}w`).join(', ') });
 const screenSizes = '360px';
 const puppy = webImage([520, require('./assets/web/scruffy-terrier-520.webp')], [760, require('./assets/web/scruffy-terrier-760.webp')], [1040, require('./assets/web/scruffy-terrier-1040.webp')]);
-const careImage = assetUrl(require('./assets/web/potty-512.webp'));
 const timingImage = webImage([360, require('./assets/web/timeline-poop-eat-360.webp')], [720, require('./assets/web/timeline-poop-eat-720.webp')]);
 const routineImage = webImage([360, require('./assets/web/schedule-poop-eat-360.webp')], [720, require('./assets/web/schedule-poop-eat-720.webp')]);
 const previews = [
   { name: 'Today', image: webImage([360, require('./assets/web/today-360.webp')], [720, require('./assets/web/today-720.webp')]), description: 'Log a pee, poop or meal in one tap.' },
   { name: 'History', image: webImage([360, require('./assets/web/activity-360.webp')], [720, require('./assets/web/activity-720.webp')]), description: 'Edit times, add notes, export CSV.' },
   { name: 'Insights', image: webImage([360, require('./assets/web/insights-summary-360.webp')], [720, require('./assets/web/insights-summary-720.webp')]), description: 'See counts and timing across days.' },
+];
+const featuredGuides = [
+  { id: 'toilet-training', title: 'Toilet training', image: require('./assets/web/potty-512.webp') },
+  { id: 'getting-started', title: 'Getting started', image: require('./assets/puppy-care/home.jpg') },
+  { id: 'feeding', title: 'Feeding', image: require('./assets/puppy-care/feeding.jpg') },
+  { id: 'sleep-and-first-nights', title: 'Sleep & first nights', image: require('./assets/puppy-care/sleep.jpg') },
 ];
 
 function PhoneFrame({ children, reveal = false }: { children: ReactNode; reveal?: boolean }) {
@@ -119,16 +124,19 @@ export default function MarketingSite({ path = '/' }: { path?: string }) {
       </section>
 
       <section className="care-chapter chapter" aria-labelledby="care-title">
-        <div className="care-art" data-reveal><img src={careImage} alt="A golden puppy outside an open garden door, ready for a potty break" width="1024" height="1024" loading="lazy" /></div>
         <div className="care-copy">
-          <h2 id="care-title" data-reveal>Your first<br />six months</h2>
+          <h2 id="care-title" data-reveal>Your first six months</h2>
           <p data-reveal>Short, sourced guides for getting your puppy settled at home.</p>
-          <div className="guide-links" data-reveal>
-            <a href="/puppy-care/toilet-training">Toilet training</a>
-            <a href="/puppy-care/getting-started">Getting started</a>
-            <a href="/puppy-care/feeding">Feeding</a>
-            <a href="/puppy-care/sleep-and-first-nights">Sleep & first nights</a>
-          </div>
+          <ul className="guide-cards" role="list" data-reveal>
+            {featuredGuides.map(({ id, title, image }) => (
+              <li key={id}>
+                <a className="guide-card" href={`/puppy-care/${id}`}>
+                  <img src={assetUrl(image)} alt="" width="512" height="512" loading="lazy" />
+                  <span>{title}</span>
+                </a>
+              </li>
+            ))}
+          </ul>
           <a className="text-action" href="/puppy-care/" data-reveal>All puppy care guides</a>
         </div>
       </section>
