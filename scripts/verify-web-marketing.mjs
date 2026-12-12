@@ -108,7 +108,25 @@ try {
     const shown = await page.locator('.app-preview img, .rhythm-story img').evaluateAll(images => images.map(image => image.currentSrc));
     assert.equal(new Set(shown).size, shown.length, 'Do not repeat a capture between the preview and the stories.');
     await page.locator('.rhythm-chapter').screenshot({ path: `${output}/${width}-rhythm.png` });
-    passed.push(`${width}px: wheel, PageDown, footer, back to top, app anchor, three native previews beside their choices, and native Poop & Eat timeline and routine stories.`);
+
+    const guides = page.locator('.guide-cards');
+    await guides.scrollIntoViewIfNeeded();
+    const guideLinks = guides.getByRole('link');
+    assert.deepEqual(await guideLinks.evaluateAll(links => links.map(link => link.getAttribute('href'))), [
+      '/puppy-care/toilet-training',
+      '/puppy-care/getting-started',
+      '/puppy-care/feeding',
+      '/puppy-care/sleep-and-first-nights',
+    ]);
+    const artwork = await guideLinks.locator('img').evaluateAll(images => Promise.all(images.map(async image => {
+      await image.decode();
+      return image.currentSrc;
+    })));
+    assert.equal(new Set(artwork).size, 4, 'Each featured guide should have its own loaded image.');
+    const rowTops = await guideLinks.evaluateAll(links => links.map(link => link.getBoundingClientRect().top));
+    assert.equal(rowTops.filter(top => Math.abs(top - rowTops[0]) < 1).length, width >= 760 ? 4 : 2);
+    await page.locator('.care-chapter').screenshot({ path: `${output}/${width}-featured-guides.png`, animations: 'disabled' });
+    passed.push(`${width}px: wheel, PageDown, footer, back to top, app anchor, three native previews beside their choices, native Poop & Eat timeline and routine stories, and four illustrated guide links.`);
     console.log('PASS', passed.at(-1));
   }
   await page.setViewportSize({ width: 390, height: 844 });
