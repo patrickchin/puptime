@@ -524,8 +524,12 @@ export function LogScreen({
                 </Pressable>
               </View>
             </View>:null}
-            {!readOnly?<QuickActions events={activity?projectedEvents:events} onLog={onLog} now={now} theme={theme} onLayout={onQuickActionsLayout} />:null}
-            {!readOnly ? <PetCareActions onLog={onLog} theme={theme} /> : null}
+            {!readOnly ? (
+              <View style={{ gap: theme.presentation.gridGap }}>
+                <QuickActions events={activity?projectedEvents:events} onLog={onLog} now={now} theme={theme} onLayout={onQuickActionsLayout} />
+                <PetCareActions onLog={onLog} theme={theme} />
+              </View>
+            ) : null}
             {napAdjustment?<View testID="log.napAdjustment" style={{flexDirection:'row',alignItems:'center',gap:8}}>
               <Pressable accessibilityRole="button" testID="log.adjustNap" onPress={()=>startEditing(events.find(event=>event.id===napAdjustment.id)??napAdjustment,false,'end')} style={({pressed})=>({flex:1,minHeight:44,justifyContent:'center',paddingVertical:8,opacity:pressed?0.6:1})}>
                 <Text style={{color:theme.textMuted,fontSize:14,lineHeight:20}}>{t('log.napEndedAround',{time:dateKey(napAdjustment.endedAt!)===dateKey(now)?formatTime(napAdjustment.endedAt!):`${dateLabel(napAdjustment.endedAt!,locale)} ${formatTime(napAdjustment.endedAt!)}`})} <Text style={{color:theme.primary,fontWeight:'600'}}>{t('log.adjustNap')}</Text></Text>
