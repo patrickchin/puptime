@@ -76,7 +76,7 @@ export default function MarketingSite({ path = '/' }: { path?: string }) {
       <section className="hero" aria-labelledby="hero-title">
         <div className="hero-copy">
           <h1 id="hero-title">A little help with<br />potty training.</h1>
-          <p>Log potty breaks, spot patterns, build a routine.</p>
+          <p>Build a daily routine in your first six months together.</p>
           <div className="hero-actions">
             <a className="primary-action" href={downloadPath} onClick={() => captureWebsiteEvent('website_cta', { destination: 'get_puptime' })}>Get Puptime <span aria-hidden="true">→</span></a>
             <p className="hero-note">Free · No account needed</p>

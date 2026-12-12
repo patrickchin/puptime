@@ -323,6 +323,9 @@ export function LogScreen({
       };
     }) };
   }, [careOnly, currentYear, expandedDays, events, loadedOlderDays, locale, now, t, todayKey, yesterdayKey]);
+  const emptyTodayMessage = !readOnly && events.length === 0 && !page.next
+    ? 'log.firstEntry'
+    : 'log.emptyTitle';
   const timedNap = draft?.event.type === 'nap' && draft.event.endedAt !== undefined;
   const activeValue = draft?.field === 'end' ? draft.endedAt ?? Date.now() : draft?.at ?? Date.now();
   const adjustmentField = t(timedNap ? (draft?.field === 'end' ? 'editor.end' : 'editor.start') : 'editor.time');
@@ -606,7 +609,7 @@ export function LogScreen({
             ))}
             {section.expanded && section.count === 0 && !page.loading && !page.error && (section.key === todayKey || section.key === yesterdayKey) ? (
               <Text testID={section.key === todayKey ? 'history.empty' : undefined} style={[styles.emptyDay, { color: theme.textMuted }]}>
-                {t(section.key === todayKey ? 'log.emptyTitle' : 'log.emptyDay')}
+                {t(section.key === todayKey ? emptyTodayMessage : 'log.emptyDay')}
               </Text>
             ) : null}
           </View>

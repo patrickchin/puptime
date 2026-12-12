@@ -195,7 +195,7 @@ function PreviewFlow({cloud,onFinish,onAllowNotifications,onDisableNotifications
   let body;
   if(step==='welcome')body=<ScrollView testID="preview.welcome" contentContainerStyle={styles.welcome}>
     <View style={styles.welcomeBrand}><Image accessible={false} source={require('../../assets/puptime-icon.png')} style={styles.welcomeIcon}/><Text ref={heading} accessibilityRole="header" style={styles.welcomeName}>Puptime</Text></View>
-    <Text style={styles.welcomeCopy}>Track potty breaks, meals and walks.</Text>
+    <Text style={styles.welcomeCopy}>Build a routine for your puppy’s first six months at home.</Text>
     <View style={styles.welcomeArt}><Image accessible={false} source={mascot} resizeMode="contain" style={styles.mascot}/></View>
     <View style={styles.welcomeActions}>
       <Text style={styles.welcomeQuestion}>How would you like to begin?</Text>
@@ -262,7 +262,7 @@ function PreviewFlow({cloud,onFinish,onAllowNotifications,onDisableNotifications
   </>;
   else if(step==='review')body=<>
     <ScrollView key={step} contentContainerStyle={styles.conversation}>
-      {prompt('Here’s our starting plan.',!schedule.length?'Log a few days to help us suggest a routine.':undefined)}
+      {prompt('Your puppy’s first routine',!schedule.length?'Log a few days to help us suggest a routine.':undefined)}
       <OnboardingPlanTimeline schedule={schedule} theme={theme}/>
       <View style={styles.plan}>
         <Text style={styles.planHeading}>Mealtimes</Text>
