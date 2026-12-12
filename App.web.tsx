@@ -23,10 +23,10 @@ const previews = [
   { name: 'Insights', image: webImage([360, require('./assets/web/insights-summary-360.webp')], [720, require('./assets/web/insights-summary-720.webp')]), description: 'See counts and timing across days.' },
 ];
 const featuredGuides = [
-  { id: 'toilet-training', title: 'Toilet training', image: require('./assets/web/potty-512.webp') },
-  { id: 'getting-started', title: 'Getting started', image: require('./assets/puppy-care/home.jpg') },
-  { id: 'feeding', title: 'Feeding', image: require('./assets/puppy-care/feeding.jpg') },
-  { id: 'sleep-and-first-nights', title: 'Sleep & first nights', image: require('./assets/puppy-care/sleep.jpg') },
+  { id: 'toilet-training', title: 'Toilet training', image: require('./assets/web/scruffy-guide-toilet-training-560.webp') },
+  { id: 'getting-started', title: 'Getting started', image: require('./assets/web/scruffy-guide-getting-started-560.webp') },
+  { id: 'feeding', title: 'Feeding', image: require('./assets/web/scruffy-guide-feeding-560.webp') },
+  { id: 'sleep-and-first-nights', title: 'Sleep & first nights', image: require('./assets/web/scruffy-guide-sleep-560.webp') },
 ];
 
 function PhoneFrame({ children, reveal = false }: { children: ReactNode; reveal?: boolean }) {
@@ -131,7 +131,7 @@ export default function MarketingSite({ path = '/' }: { path?: string }) {
             {featuredGuides.map(({ id, title, image }) => (
               <li key={id}>
                 <a className="guide-card" href={`/puppy-care/${id}`}>
-                  <img src={assetUrl(image)} alt="" width="512" height="512" loading="lazy" />
+                  <img src={assetUrl(image)} alt="" width="560" height="560" loading="lazy" />
                   <span>{title}</span>
                 </a>
               </li>
