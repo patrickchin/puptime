@@ -76,7 +76,7 @@ export default function MarketingSite({ path = '/' }: { path?: string }) {
       <section className="hero" aria-labelledby="hero-title">
         <div className="hero-copy">
           <h1 id="hero-title">A little help with<br />potty training.</h1>
-          <p>Build a daily routine in your first six months together.</p>
+          <p>Log potty breaks, spot patterns, build a routine.</p>
           <div className="hero-actions">
             <a className="primary-action" href={downloadPath} onClick={() => captureWebsiteEvent('website_cta', { destination: 'get_puptime' })}>Get Puptime <span aria-hidden="true">→</span></a>
             <p className="hero-note">Free · No account needed</p>
@@ -121,8 +121,8 @@ export default function MarketingSite({ path = '/' }: { path?: string }) {
       <section className="care-chapter chapter" aria-labelledby="care-title">
         <div className="care-art" data-reveal><img src={careImage} alt="A golden puppy outside an open garden door, ready for a potty break" width="1024" height="1024" loading="lazy" /></div>
         <div className="care-copy">
-          <h2 id="care-title" data-reveal>Growing up<br />together</h2>
-          <p data-reveal>Short, sourced guides for the first months.</p>
+          <h2 id="care-title" data-reveal>Your first<br />six months</h2>
+          <p data-reveal>Short, sourced guides for getting your puppy settled at home.</p>
           <div className="guide-links" data-reveal>
             <a href="/puppy-care/toilet-training">Toilet training</a>
             <a href="/puppy-care/getting-started">Getting started</a>

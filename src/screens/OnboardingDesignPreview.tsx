@@ -195,7 +195,7 @@ function PreviewFlow({cloud,onFinish,onAllowNotifications,onDisableNotifications
   let body;
   if(step==='welcome')body=<ScrollView testID="preview.welcome" contentContainerStyle={styles.welcome}>
     <View style={styles.welcomeBrand}><Image accessible={false} source={require('../../assets/puptime-icon.png')} style={styles.welcomeIcon}/><Text ref={heading} accessibilityRole="header" style={styles.welcomeName}>Puptime</Text></View>
-    <Text style={styles.welcomeCopy}>A routine for your first six months together.</Text>
+    <Text style={styles.welcomeCopy}>Get to know your puppy’s routine.</Text>
     <View style={styles.welcomeArt}><Image accessible={false} source={mascot} resizeMode="contain" style={styles.mascot}/></View>
     <View style={styles.welcomeActions}>
       <Text style={styles.welcomeQuestion}>How would you like to begin?</Text>
